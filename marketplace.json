@@ -1,0 +1,24 @@
+{
+  "name": "cospi plugins",
+  "updated": "2026-12-15",
+  "plugins": [
+    {
+      "name": "deepwiki",
+      "version": "1.0.0",
+      "description": "cron + git 自拼装:定期 clone/pull 托管仓库,派 worker 生成/更新中文 wiki 到 <stateDir>/wiki/<repo>/;sha 门跳过无变化仓库。配置:{interval_s?, alias?, repos:[{name,url}]}。自 cospi 仓库迁出(6781ba5^)的可选插件。",
+      "author": "cospi",
+      "permissions": ["submit", "cron"],
+      "file": "plugins/deepwiki.ts",
+      "sha256": "c6690ce03c8eb1e9c5fb788199630ffd129c3b0eb4c86d50935f392ef0a28f46"
+    },
+    {
+      "name": "greeter",
+      "version": "1.0.0",
+      "description": "定时问候示例:每天 config.hour 点(默认 9)经日志问候一次。模板产物,学插件结构照它。配置:{name?, hour?}",
+      "author": "cospi",
+      "permissions": ["cron"],
+      "file": "plugins/greeter.ts",
+      "sha256": "76690c412ff51d9402018aae229ebbe0c34db269603fb49a245edff8ac4256c8"
+    }
+  ]
+}
