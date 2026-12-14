@@ -3,7 +3,8 @@
 cospi 的官方插件市场：**一个 GitHub 仓库 = 一个市场**。根目录 [marketplace.json](./marketplace.json) 就是插件列表——每个插件的名字、描述、来源和完整性校验；用户一条命令接入，在自己的客户端里搜索、安装、升级：
 
 ```bash
-cospi plugin install <name> --from https://raw.githubusercontent.com/cospi-agent/marketplace/main/marketplace.json
+cospi plugin install <name>    # 本市场已内置为 cospi 默认商店,直接装
+cospi plugin install <name> --from https://raw.githubusercontent.com/cospi-agent/marketplace/main/marketplace.json   # 换源/自建市场时显式指定
 ```
 
 任何静态托管（GitHub raw / 对象存储 / 自建站）都能当市场：把本仓库结构原样搬走即可，schema 不变。与 Claude Code 的 plugin marketplace 同构：`.claude-plugin/marketplace.json` ↔ 本仓库根 `marketplace.json`，`plugin marketplace add owner/repo` ↔ `cospi plugin install … --from <marketplace.json URL>`。
@@ -27,8 +28,8 @@ tools/validate.mjs        索引校验门(名字/sha256/permissions;CI 必跑)
 ## 使用（用户）
 
 ```bash
-cospi plugin inspect <name> --from <市场 URL>   # 只看不装:权限/版本/来源
-cospi plugin install  <name> --from <市场 URL>   # 安装(重装同名=升级覆盖)
+cospi plugin inspect <name> [--from <市场 URL>]   # 只看不装:权限/版本/来源
+cospi plugin install  <name>                     # 安装(重装同名=升级覆盖);缺省走当前商店,--from 即时换源
 cospi plugin list                               # 已装:启停态/权限/来源/版本
 cospi plugin disable <name> | enable <name>     # 启停(重启 daemon 生效)
 cospi plugin remove  <name>                     # 卸载(登记+文件)
