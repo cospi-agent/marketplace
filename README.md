@@ -27,6 +27,9 @@ tools/validate.mjs        索引校验门(名字/sha256/permissions;CI 必跑)
 | `self-review` | `cron` `submit` | 定期自我复盘：扫归档活动，有事才派结构化复盘工单（无活动静默、同窗口幂等） |
 | `skill-distill` | `events` `cron` `submit` | 高频任务自动提炼 Skill 候选：脱敏轻量观察 + 阈值触发只读提炼票，绝不覆写用户 skill |
 | `local-notes-sync` | `cron` `knowledge` | 本地 Markdown/Obsidian 笔记增量同步进知识索引（sha256 游标、敏感文件硬跳过、脱敏入库） |
+| `approval-im` | `effect` `http` `events` `trigger` | 审批效果消费与交互回执：审批卡片幂等外发，回调验签防重放，决议经 trigger 回写引擎 |
+| `ops-alert` | `events` `effect` | 运维/漂移/预算告警聚合：冷却去重 + 防风暴 + 退避重试推管理员，载荷脱敏 |
+| `custom-channel-bridge` | `channel` `http` | 企业自有渠道标准化桥接：入站验签 + 字段映射进标准渠道，出站超时投递 + 群聊隔离 |
 
 ## 使用（用户）
 

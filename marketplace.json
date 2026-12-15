@@ -46,6 +46,33 @@
       "permissions": ["cron", "knowledge"],
       "file": "plugins/local-notes-sync.ts",
       "sha256": "f5e4a542bb5779ef339f365432307d3ed323502ab4fe21c32581cceab60cddcb"
+    },
+    {
+      "name": "approval-im",
+      "version": "1.0.0",
+      "description": "审批效果消费与交互回执:消费 create_approval 发审批卡片(幂等),HTTP 回调 HMAC 验签+防重放接收 approve/reject 决议,经 trigger 回写引擎;审批人白名单与审批窗口硬闸。配置:{webhook_secret, approvers?, timeout_s?, target_channel?}",
+      "author": "cospi",
+      "permissions": ["effect", "http", "events", "trigger"],
+      "file": "plugins/approval-im.ts",
+      "sha256": "8b23d7c18c9fbd919ad0fdd1af62273dc238292a15933c9dfec86f63666c1c1f"
+    },
+    {
+      "name": "ops-alert",
+      "version": "1.0.0",
+      "description": "运维/漂移/预算告警聚合:订阅 asset.drift、budget.soft、连续失败事件,冷却窗口去重 + effect once 防风暴 + 退避重试推送管理员 Webhook,载荷脱敏。配置:{webhook_url, cooldown_s?, events?, min_failures?}",
+      "author": "cospi",
+      "permissions": ["events", "effect"],
+      "file": "plugins/ops-alert.ts",
+      "sha256": "97f017c754f80705a9233c1199b2afd6d8a76bcb5412f39a0bea3f5e249d4d3d"
+    },
+    {
+      "name": "custom-channel-bridge",
+      "version": "1.0.0",
+      "description": "企业自有渠道标准化桥接:入站 Webhook 验签(时间戳防重放)后按字段映射 ingest 进标准渠道,出站回调企业 Webhook(超时控制+脱敏),群聊/私聊目标隔离。配置:{name, inbound_secret, outbound_url, outbound_token?, user_field?, text_field?, target_field?, group_field?, timeout_ms?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/custom-channel-bridge.ts",
+      "sha256": "1f8413e76b4683e92dbfcd0acff01a17dc6fea855f840fd766fa65ede59c4406"
     }
   ]
 }
