@@ -1,0 +1,172 @@
+// plugins/msteams.ts 测试:JWT 验签失败 401、message ingest、conversation 群/私区分 + mention 剥词、
+// 陌生人 Pairing 认领(fail-closed)、出站脱敏 + OAuth token 缓存、重放幂等、onStop 不抛。零网络。
+import { makeApi, mockFetch, res, makeReqRes, ok, finish } from "./harness.mjs";
+
+const { default: setup } = await import("../plugins/msteams.ts");
+
+const SECRET = "huntr6-beef";
+
+// —— 注入 fetch:daemon 认领面 + OAuth token + connector activities ——
+const state = { identities: [], listFail: false, issueFail: false };
+const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
+  let body = {};
+  if (call.body) {
+    try {
+      body = JSON.parse(call.body);
+    } catch {
+      body = Object.fromEntries(new URLSearchParams(call.body)); // OAuth 表单编码
+    }
+  }
+  if (call.url.includes("/v1/admin/identity")) {
+    if (body.op === "list") {
+      if (state.listFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, identities: state.identities });
+    }
+    if (body.op === "issue") {
+      if (state.issueFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, code: "CODE123", expiresTs: "2026-12-16T12:00:00.000Z" });
+    }
+  }
+  if (call.url.includes("/oauth2/v2.0/token")) {
+    return res(200, { access_token: "tok-1", expires_in: 3600 });
+  }
+  return res(200, {});
+});
+
+state.identities = [{ provider: "msteams", external_id: "29:user1", person_id: "p1" }];
+const { api, calls } = makeApi({ secrets: [SECRET] });
+setup(api, {
+  app_id: "app-123",
+  app_password: "pw-456",
+  allow_users: ["29:allow"],
+  daemon_url: "http://127.0.0.1:3999",
+  daemon_token: "daemon-tok",
+  verify_jwt: async (tok) => (tok === "good-jwt" ? { ok: true, appid: "app-123" } : { ok: false }),
+  fetch: fakeFetch,
+});
+
+const wh = calls.http.find((h) => h.path === "messages");
+ok(!!wh && wh.method === "POST", "挂出 POST messages 路由");
+
+async function fire(body, headers = {}) {
+  const { req, res: r, url, sent } = makeReqRes({ method: "POST", url: "/messages", body, headers });
+  await wh.handler(req, r, url);
+  return sent;
+}
+
+function act({ id, text, from = "29:user1", convId = "conv1", convType = "personal", type = "message" }) {
+  return { type, id, from: { id: from }, conversation: { id: convId, conversationType: convType }, text };
+}
+
+// ① JWT 验签失败 / 无凭据 → 401 且不 ingest
+{
+  const sent = await fire(act({ id: "a0", text: "hello" }));
+  ok(sent.status === 401, "①无 Authorization Bearer → 401");
+  const sent2 = await fire(act({ id: "a0b", text: "hello" }), { authorization: "Bearer bad-jwt" });
+  ok(sent2.status === 401, "①JWT 验签失败(注入 verify_jwt)→ 401");
+  ok(calls.ingest.length === 0, "①验签失败不 ingest");
+}
+
+// ② 合法 message → ingest(personalConversation → dm)
+{
+  const sent = await fire(act({ id: "a1", text: "hello" }), { authorization: "Bearer good-jwt" });
+  ok(sent.status === 200 && sent.body === "{}", "②合法 message → 200 {}");
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:conv1" && ing.user === "29:user1" && ing.text === "hello", "②③personal conversation → ingest target=dm:<conversation.id> user=from.id text 原文");
+}
+
+// ③ 群/私区分 + mention 剥词 + 触发词门控
+{
+  const before = calls.ingest.length;
+  await fire(act({ id: "a2", text: "纯闲聊", convId: "conv2", convType: "groupChat" }), { authorization: "Bearer good-jwt" });
+  ok(calls.ingest.length === before, "③群聊无触发词/mention 不 ingest");
+
+  await fire(act({ id: "a3", text: "/cospi 帮我看看", convId: "conv2", convType: "groupChat" }), { authorization: "Bearer good-jwt" });
+  const g1 = calls.ingest.at(-1);
+  ok(g1?.target === "group:conv2" && g1.text === "帮我看看", "③群聊触发词命中 → ingest target=group:<conversation.id> 且剥词");
+
+  await fire(act({ id: "a4", text: "<at>Bot</at> 请分析", convId: "conv2", convType: "groupChat" }), { authorization: "Bearer good-jwt" });
+  const g2 = calls.ingest.at(-1);
+  ok(g2?.target === "group:conv2" && g2.text === "请分析", "③群聊 <at> mention 命中 → ingest 且剥 mention 标签");
+
+  await fire(act({ id: "a9", text: "非消息", convId: "conv2", convType: "groupChat", type: "conversationUpdate" }), { authorization: "Bearer good-jwt" });
+  ok(calls.ingest.length === before + 2, "非 message activity 只回执不 ingest");
+}
+
+// ④ 出站脱敏零泄漏 + OAuth token 缓存(两次 send 只取一次 token)
+{
+  const def = calls.channels[0];
+  ok(def.name === "msteams", "channel name=msteams");
+  await def.send("dm:conv1", `password is ${SECRET}!`);
+  await def.send("group:conv2", `again ${SECRET}!`);
+  const acts = fcalls.filter((c) => c.url.includes("/activities"));
+  const toks = fcalls.filter((c) => c.url.includes("/oauth2/v2.0/token"));
+  ok(acts.length === 2 && toks.length === 1, "④两次 send 只取一次 OAuth token(expires_in 缓存、提前 5min 重取)");
+  const last = JSON.parse(acts.at(-1).body);
+  ok(acts.at(-1).method === "POST" && acts.at(-1).url.includes("/v3/conversations/conv2/activities"), "send POST <api_base>/v3/conversations/<id>/activities");
+  ok(acts.at(-1).headers.authorization === "Bearer tok-1", "send 带 Bearer OAuth token");
+  ok(last.type === "message" && last.text === "again [REDACTED]!", "④send 文本经 api.redact");
+  ok(!acts.at(-1).body.includes(SECRET), "④出站 body 不含明文密钥");
+  const first = JSON.parse(acts.at(0).body);
+  ok(first.text === "password is [REDACTED]!", "④第一条 send 文本也经 api.redact");
+  ok(toks[0].body.includes("client_id=app-123") && toks[0].body.includes("grant_type=client_credentials"), "OAuth 走 client_credentials");
+}
+
+// ⑥ 陌生人 DM → 不 ingest + 认领码话术;daemon 失败 fail-closed;allow_users 直通
+{
+  const before = calls.ingest.length;
+  await fire(act({ id: "a5", text: "hi", from: "29:stranger", convId: "convS" }), { authorization: "Bearer good-jwt" });
+  ok(calls.ingest.length === before, "⑥陌生人 DM 绝不 ingest");
+  const claim = fcalls.filter((c) => c.url.includes("/activities") && c.body?.includes("认领码")).at(-1);
+  const claimText = claim ? JSON.parse(claim.body).text : "";
+  ok(
+    claimText.includes("认领码 CODE123") && claimText.includes("cospi identity bind CODE123") && claimText.includes("2026-12-16T12:00:00.000Z"),
+    "⑥陌生人回认领码话术(含 code/到期/bind 命令,发到该会话)",
+  );
+  ok(claim?.url.includes("/v3/conversations/convS/activities"), "⑥认领话术回原 conversation");
+  ok(calls.submit.length === 0, "⑥陌生人不静默映射/派单(submit 零调用)");
+
+  state.listFail = true;
+  await fire(act({ id: "a6", text: "help", from: "29:stranger2", convId: "convS2" }), { authorization: "Bearer good-jwt" });
+  ok(calls.ingest.length === before, "daemon 不可达 fail-closed 不 ingest");
+  const deny = fcalls.filter((c) => c.url.includes("/activities")).at(-1);
+  const denyText = deny ? JSON.parse(deny.body).text : "";
+  ok(denyText.includes("拒绝") && denyText.includes("fail-closed"), "daemon 失败回拒绝话术(fail-closed)");
+  state.listFail = false;
+
+  await fire(act({ id: "a7", text: "allow me", from: "29:allow", convId: "convA" }), { authorization: "Bearer good-jwt" });
+  const ing = calls.ingest.at(-1);
+  ok(calls.ingest.length === before + 1 && ing.text === "allow me", "allow_users 放行 ingest");
+  const daemonCalls = fcalls.filter((c) => c.url.includes("/v1/admin/identity") && c.body?.includes("29:allow"));
+  ok(daemonCalls.length === 0, "allow_users 不打 daemon 认领面");
+}
+
+// ⑦ webhook 重放不重复 ingest(去重键 activity.id)
+{
+  const before = calls.ingest.length;
+  await fire(act({ id: "a8", text: "/cospi 重放", convId: "conv2", convType: "groupChat" }), { authorization: "Bearer good-jwt" });
+  await fire(act({ id: "a8", text: "/cospi 重放", convId: "conv2", convType: "groupChat" }), { authorization: "Bearer good-jwt" });
+  ok(calls.ingest.length === before + 1, "⑦webhook 重放不重复 ingest(去重键 activity.id)");
+}
+
+// resolveSender / resolveTarget
+{
+  const def = calls.channels[0];
+  const s = def.resolveSender({ target: "dm:conv1", user: "29:user1", text: "x", raw: { activity: { from: { id: "29:user1" } } } });
+  ok(s?.provider === "msteams" && s.external_id === "29:user1", "resolveSender: activity.from.id → provider=msteams");
+  ok(JSON.stringify(def.resolveTarget("dm:conv1")) === JSON.stringify({ kind: "dm", id: "conv1" }), "resolveTarget dm:<conversation.id>");
+  ok(JSON.stringify(def.resolveTarget("group:conv2")) === JSON.stringify({ kind: "group", id: "conv2" }), "resolveTarget group:<conversation.id>");
+}
+
+// ⑤ onStop 不抛(清 token 缓存、中止在途 fetch)
+{
+  let threw = false;
+  try {
+    for (const fn of calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤onStop 不抛");
+}
+
+finish();

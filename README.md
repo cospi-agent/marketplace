@@ -36,6 +36,10 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `discord` | `channel` `http` | Discord channel (SDK-free gateway + signed interactions): guild allowlist, pairing, mention gating |
 | `slack` | `channel` `http` | Slack channel (signed Events API): app_mention/trigger-word gating, pairing, redacted outbound |
 | `wecom` | `channel` `http` | WeCom channel (encrypted callbacks + signature checks): dm/group isolation, token caching, redacted outbound |
+| `matrix` | `channel` | Matrix channel (SDK-free `/sync` long-polling): persistent since-cursor, member-count dm/group split, pairing, redacted outbound |
+| `signal` | `channel` | Signal channel (signal-cli JSON-RPC stdio): dm/group envelopes, trigger-word gating, pairing, clean subprocess shutdown |
+| `googlechat` | `channel` `http` | Google Chat channel (signed JWT or verification token): space allowlist, DM-space detection, pairing, redacted outbound |
+| `msteams` | `channel` `http` | Microsoft Teams channel (Bot Framework): signed inbound, dm/group split, mention stripping, cached OAuth, redacted outbound |
 
 ## Usage
 

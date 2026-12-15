@@ -1,0 +1,318 @@
+// plugins/signal.ts 测试:JSON-RPC stdio 收发、dm/group 区分、触发词剥词、陌生人 Pairing 认领(fail-closed)、
+// 出站脱敏、onStop 杀进程干净退出、子进程异常退出不崩插件。零网络、零外部进程。
+import { makeApi, mockFetch, res, ok, finish } from "./harness.mjs";
+
+const { default: setup } = await import("../plugins/signal.ts");
+
+function delay(ms) {
+  const { promise, resolve } = Promise.withResolvers();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
+const SECRET = "huntr4-dada";
+
+// —— 假 signal-cli:内存管道模拟 stdio JSON-RPC(一行一条 JSON)——
+function makeFakeChild() {
+  const child = {
+    writes: [],
+    stdinEnded: false,
+    killSignals: [],
+    exited: false,
+    exitHandlers: [],
+    errorHandlers: [],
+    dataHandlers: [],
+    stdin: {
+      write(d) {
+        child.writes.push(d);
+        try {
+          const req = JSON.parse(d);
+          if (req.id !== undefined) {
+            // 自动应答 JSON-RPC 请求(失败用例先同步推 error,后到的应答被忽略)
+            queueMicrotask(() => child.push({ jsonrpc: "2.0", id: req.id, result: { timestamp: 1 } }));
+          }
+        } catch {
+          /* 非 JSON 不应答 */
+        }
+        return true;
+      },
+      end() {
+        child.stdinEnded = true;
+      },
+    },
+    stdout: {
+      on(ev, cb) {
+        if (ev === "data") child.dataHandlers.push(cb);
+      },
+    },
+    stderr: {
+      on() {},
+    },
+    kill(sig) {
+      child.killSignals.push(sig ?? "SIGTERM");
+      child.emitExit(0);
+      return true;
+    },
+    on(ev, cb) {
+      if (ev === "exit") child.exitHandlers.push(cb);
+      if (ev === "error") child.errorHandlers.push(cb);
+    },
+    push(obj) {
+      for (const cb of [...child.dataHandlers]) cb(JSON.stringify(obj) + "\n");
+    },
+    emitExit(code) {
+      if (child.exited) return;
+      child.exited = true;
+      for (const cb of [...child.exitHandlers]) cb(code);
+    },
+  };
+  return child;
+}
+
+// —— 注入 fetch:daemon 认领面 ——
+const state = { identities: [], listFail: false, issueFail: false };
+const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
+  let body = {};
+  if (call.body) {
+    try {
+      body = JSON.parse(call.body);
+    } catch {
+      /* 非 JSON body */
+    }
+  }
+  if (call.url.includes("/v1/admin/identity")) {
+    if (body.op === "list") {
+      if (state.listFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, identities: state.identities });
+    }
+    if (body.op === "issue") {
+      if (state.issueFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, code: "CODE123", expiresTs: "2026-12-16T12:00:00.000Z" });
+    }
+  }
+  return res(200, {});
+});
+
+// ① 配置校验失败不启动
+{
+  let threw = false;
+  try {
+    setup(makeApi().api, { command: "signal-cli" });
+  } catch {
+    threw = true;
+  }
+  ok(threw, "①缺 account → setup 抛错(校验失败不启动)");
+}
+
+// —— 实例 ——
+state.identities = [{ provider: "signal", external_id: "+15550001", person_id: "p1" }];
+const child = makeFakeChild();
+const spawnCalls = [];
+const { api, calls } = makeApi({ secrets: [SECRET] });
+setup(api, {
+  command: "signal-cli",
+  account: "+8613800138000",
+  allow_users: ["+15550009"],
+  daemon_url: "http://127.0.0.1:3999",
+  daemon_token: "daemon-tok",
+  spawn: (cmd, args) => {
+    spawnCalls.push({ cmd, args });
+    return child;
+  },
+  fetch: fakeFetch,
+});
+
+ok(spawnCalls.length === 1 && spawnCalls[0].cmd === "signal-cli", "启动只 spawn 一次 signal-cli");
+ok(
+  JSON.stringify(spawnCalls[0].args) === JSON.stringify(["-a", "+8613800138000", "jsonRpc"]),
+  "spawn 参数 = [-a <account> jsonRpc]",
+);
+
+// ② 合法入站私聊 → ingest
+{
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: {
+      account: "+8613800138000",
+      envelope: { sourceNumber: "+15550001", sourceUuid: "u-1", sourceDevice: 1, dataMessage: { message: "hello" } },
+    },
+  });
+  await delay(10);
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:+15550001" && ing.user === "+15550001" && ing.text === "hello", "②③私聊 ingest target=dm:<sourceNumber> user=sender text 原文");
+}
+
+// ③ 群聊门控:无触发词忽略、触发词命中剥词后 ingest
+{
+  const before = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: {
+      account: "+8613800138000",
+      envelope: { sourceNumber: "+15550002", dataMessage: { message: "纯闲聊", groupInfo: { groupId: "grp1", groupType: "GROUP" } } },
+    },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before, "③群聊无触发词不 ingest");
+
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: {
+      account: "+8613800138000",
+      envelope: { sourceNumber: "+15550002", dataMessage: { message: "/cospi 帮我看看", groupInfo: { groupId: "grp1", groupType: "GROUP" } } },
+    },
+  });
+  await delay(10);
+  const g = calls.ingest.at(-1);
+  ok(g?.target === "group:grp1" && g.user === "+15550002" && g.text === "帮我看看", "③群聊触发词命中 → ingest target=group:<groupId> 且剥词");
+
+  // 非文本信封(回执/打字)忽略
+  const before2 = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: { account: "+8613800138000", envelope: { sourceNumber: "+15550002", dataMessage: { groupInfo: { groupId: "grp1" } } } },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before2, "无 dataMessage.message 的信封(回执/打字/附件)忽略");
+}
+
+// resolveSender / resolveTarget
+{
+  const def = calls.channels[0];
+  ok(def.name === "signal", "channel name=signal");
+  const s = def.resolveSender({ target: "dm:+15550001", user: "+15550001", text: "x", raw: { envelope: { sourceNumber: "+15550001", sourceUuid: "u-1" } } });
+  ok(s?.provider === "signal" && s.external_id === "+15550001", "resolveSender: sourceNumber → provider=signal");
+  ok(JSON.stringify(def.resolveTarget("dm:+15550001")) === JSON.stringify({ kind: "dm", id: "+15550001" }), "resolveTarget dm:<number|uuid>");
+  ok(JSON.stringify(def.resolveTarget("group:grp1")) === JSON.stringify({ kind: "group", id: "grp1" }), "resolveTarget group:<groupId>");
+}
+
+// ⑥ 陌生人私聊 → 不 ingest + 一次性认领码话术(无 sourceNumber 用 sourceUuid)
+{
+  const before = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: { account: "+8613800138000", envelope: { sourceUuid: "uuid-9", dataMessage: { message: "hi" } } },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before, "⑥陌生人私聊绝不 ingest");
+  const claim = child.writes
+    .map((w) => JSON.parse(w))
+    .find((r) => r.method === "send" && JSON.stringify(r.params).includes("认领码"));
+  ok(
+    !!claim &&
+      claim.params.message.includes("认领码 CODE123") &&
+      claim.params.message.includes("cospi identity bind CODE123") &&
+      claim.params.message.includes("2026-12-16T12:00:00.000Z"),
+    "⑥陌生人回认领码话术(JSON-RPC send,含 code/到期/bind 命令)",
+  );
+  ok(claim?.params.recipient?.[0] === "uuid-9", "⑥认领话术发回 sourceUuid(dm: recipient 数组)");
+  ok(calls.submit.length === 0, "⑥陌生人不静默映射/派单(submit 零调用)");
+}
+
+// daemon 失败 → fail-closed 拒绝
+{
+  state.listFail = true;
+  const before = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: { account: "+8613800138000", envelope: { sourceNumber: "+15550007", dataMessage: { message: "help" } } },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before, "daemon 不可达 fail-closed 不 ingest");
+  const deny = child.writes.map((w) => JSON.parse(w)).filter((r) => r.method === "send").at(-1);
+  ok(deny?.params.message.includes("拒绝") && deny.params.message.includes("fail-closed"), "daemon 失败回拒绝话术(fail-closed)");
+  state.listFail = false;
+}
+
+// allow_users 直接放行(不查 daemon)
+{
+  const before = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: { account: "+8613800138000", envelope: { sourceNumber: "+15550009", dataMessage: { message: "allow me" } } },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before + 1 && calls.ingest.at(-1).text === "allow me", "allow_users 放行 ingest");
+  const daemonCalls = fcalls.filter((c) => c.body?.includes("+15550009"));
+  ok(daemonCalls.length === 0, "allow_users 不打 daemon 认领面");
+}
+
+// ④ 出站脱敏零泄漏(JSON-RPC send,group → groupId)
+{
+  const def = calls.channels[0];
+  const p = def.send("group:grp1", `password is ${SECRET}!`);
+  const raw = child.writes.at(-1);
+  const req = JSON.parse(raw);
+  ok(req.method === "send" && req.params.groupId === "grp1" && req.params.account === "+8613800138000", "send 走 JSON-RPC send(group → groupId)");
+  ok(req.params.message === "password is [REDACTED]!", "④send 文本经 api.redact");
+  ok(!raw.includes(SECRET), "④出站不含明文密钥");
+  await p;
+}
+
+// send 失败(JSON-RPC error)抛错
+{
+  const def = calls.channels[0];
+  const p = def.send("dm:+15550001", "x");
+  const req = JSON.parse(child.writes.at(-1));
+  child.push({ jsonrpc: "2.0", id: req.id, error: { code: -1, message: "boom" } });
+  let threw = false;
+  try {
+    await p;
+  } catch {
+    threw = true;
+  }
+  ok(threw, "send RPC 失败抛错(不吞)");
+}
+
+// ⑤ onStop 杀进程干净退出
+{
+  let threw = false;
+  try {
+    for (const fn of calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤onStop 不抛");
+  ok(child.killSignals.includes("SIGTERM") && child.stdinEnded, "⑤onStop 杀子进程(SIGTERM)+ 关 stdin,await 退出");
+  const before = calls.ingest.length;
+  child.push({
+    jsonrpc: "2.0",
+    method: "receive",
+    params: { account: "+8613800138000", envelope: { sourceNumber: "+15550001", dataMessage: { message: "after stop" } } },
+  });
+  await delay(10);
+  ok(calls.ingest.length === before, "⑤onStop 后在飞行数据不再 ingest");
+}
+
+// ⑦ 子进程异常退出只 log 不崩插件
+{
+  const child2 = makeFakeChild();
+  const inst2 = makeApi({ secrets: [] });
+  setup(inst2.api, {
+    account: "+8613800138000",
+    daemon_url: "http://127.0.0.1:3999",
+    daemon_token: "daemon-tok",
+    spawn: () => child2,
+    fetch: fakeFetch,
+  });
+  child2.emitExit(1);
+  await delay(5);
+  ok(inst2.calls.logs.some((l) => l.includes("异常退出")), "⑦子进程异常退出只 log 不崩插件");
+  let threw = false;
+  try {
+    await inst2.calls.channels[0].send("dm:+1999", "x");
+  } catch {
+    threw = true;
+  }
+  ok(threw, "⑦进程退出后 send 抛错(不静默)");
+  for (const fn of inst2.calls.stops) await fn();
+}
+
+finish();

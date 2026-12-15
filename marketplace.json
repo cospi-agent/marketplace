@@ -109,6 +109,42 @@
       "permissions": ["channel", "http"],
       "file": "plugins/wecom.ts",
       "sha256": "8746d87a00bed721ced0a6af537f26ea8181048e66b8dae67f7249b533c6b254"
+    },
+    {
+      "name": "matrix",
+      "version": "1.0.0",
+      "description": "Matrix 渠道:零 SDK Client-Server API /sync 长轮询(since 游标持久化,重启续拉),joined_member_count 判定 dm/group,mention/触发词门控,陌生人配对认领,出站脱敏。配置:{homeserver, access_token, user_id, filter_room_ids?, sync_interval_s?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel"],
+      "file": "plugins/matrix.ts",
+      "sha256": "576ded8db59bd9400f07cf2a70824d7d5b720f4b042d6e759668545c600ffe77"
+    },
+    {
+      "name": "signal",
+      "version": "1.0.0",
+      "description": "Signal 渠道:signal-cli JSON-RPC stdio 子进程收发,信封按 sourceNumber/groupId 区分 dm/group,触发词门控,陌生人配对认领,onStop 杀进程干净退出,出站脱敏。配置:{command, args?, account, send_timeout_ms?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel"],
+      "file": "plugins/signal.ts",
+      "sha256": "709d966a9da89d1df122677b9cd505152d7dd661f4e924eea6011b61f18477f7"
+    },
+    {
+      "name": "googlechat",
+      "version": "1.0.0",
+      "description": "Google Chat 渠道:入站事件 Google 签名 JWT(可注入验签)或 verification_token 兜底,space 白名单 + DM 空间识别,触发词门控,陌生人配对认领,incoming webhook 出站脱敏。配置:{webhook_url?, verification_token?, jwks_url?, space_ids?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/googlechat.ts",
+      "sha256": "5fa4837a0a9803613e21449a4f737241b2eb6ae0611acff40088ffde9c015f23"
+    },
+    {
+      "name": "msteams",
+      "version": "1.0.0",
+      "description": "Microsoft Teams 渠道(Bot Framework):入站 JWT 验签(可注入),conversation 群/私区分 + <at> mention 剥词,陌生人配对认领,OAuth token 缓存 + REST 出站脱敏。配置:{app_id, app_password, tenant_id?, api_base?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/msteams.ts",
+      "sha256": "7a84f5989042a2cbc32985f4f42cf9237fd0064acc8ac5878b185b9929c64ece"
     }
   ]
 }

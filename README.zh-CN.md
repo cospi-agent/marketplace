@@ -36,6 +36,10 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `discord` | `channel` `http` | Discord 渠道（零 SDK Gateway + Interactions 验签）：guild 白名单、配对认领、mention 过滤 |
 | `slack` | `channel` `http` | Slack 渠道（Events API 验签）：app_mention/触发词过滤、配对认领、出站脱敏 |
 | `wecom` | `channel` `http` | 企业微信渠道（回调加解密验签）：群聊/私聊隔离、token 缓存、出站脱敏 |
+| `matrix` | `channel` | Matrix 渠道（零 SDK `/sync` 长轮询）：since 游标持久化、成员数判定 dm/group、配对认领、出站脱敏 |
+| `signal` | `channel` | Signal 渠道（signal-cli JSON-RPC stdio）：dm/group 信封区分、触发词门控、配对认领、子进程干净退出 |
+| `googlechat` | `channel` `http` | Google Chat 渠道（签名 JWT / verification_token 双闸）：space 白名单、DM 空间识别、配对认领、出站脱敏 |
+| `msteams` | `channel` `http` | Microsoft Teams 渠道（Bot Framework）：入站验签、dm/group 区分、mention 剥词、OAuth 缓存、出站脱敏 |
 
 ## 使用（用户）
 
