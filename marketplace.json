@@ -181,6 +181,15 @@
       "permissions": ["channel", "http"],
       "file": "plugins/mattermost.ts",
       "sha256": "94540ebebacfa8373379613ce364ee7767d5de22776590787725a30b36e15864"
+    },
+    {
+      "name": "node-sync",
+      "version": "1.0.0",
+      "description": "多机同步与公共工具分发:personal 模式 Git 分支合并(冲突 merge --abort 保留双分支并开冲突工单,绝不静默覆盖),team-overlay 模式白名单只读下发(managed.json 哈希保护用户改动),按节点分片 JSONL 事实经 api.sync 幂等导入,安全红线 cospi.db/.env/daemon.secret 永不入库。配置:{mode, remote, main_branch?, interval_s?, sync_facts?, overlay_paths?, alias?, token?}",
+      "author": "cospi",
+      "permissions": ["cron", "sync", "submit", "events", "knowledge"],
+      "file": "plugins/node-sync.ts",
+      "sha256": "c896a34a2c6c808906510e937735217b7ab95d9a4dd5d2d2ca26f76d35c4bce8"
     }
   ]
 }

@@ -44,6 +44,7 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `imessage` | `channel` | iMessage 渠道（macOS 本地）：chat.db 只读增量轮询、guid 派生 dm/group、配对认领、osascript 出站脱敏 |
 | `line` | `channel` `http` | LINE 渠道（验签 webhook）：60s 被动 reply 后转 push、重放去重、配对认领、群聊门控 |
 | `mattermost` | `channel` `http` | Mattermost 渠道（Outgoing Webhook + REST）：token 验证、team 旁证、重放去重、配对认领、出站脱敏 |
+| `node-sync` | `cron` `sync` `submit` `events` `knowledge` | 多机同步与公共工具分发：Git 分支防冲突（绝不静默覆盖）、团队只读 Overlay（哈希保护本地改动）、按节点分片 JSONL 事实经 `api.sync` 幂等导入 |
 
 ## 使用（用户）
 
