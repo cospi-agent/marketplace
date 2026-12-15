@@ -145,6 +145,42 @@
       "permissions": ["channel", "http"],
       "file": "plugins/msteams.ts",
       "sha256": "7a84f5989042a2cbc32985f4f42cf9237fd0064acc8ac5878b185b9929c64ece"
+    },
+    {
+      "name": "whatsapp",
+      "version": "1.0.0",
+      "description": "WhatsApp 渠道(官方 Business Cloud API):webhook verify_token 回显 + X-Hub-Signature-256 验签,message id 重放去重,陌生人配对认领,群聊触发词门控,Graph API 出站脱敏。配置:{phone_number_id, token, verify_token, app_secret?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/whatsapp.ts",
+      "sha256": "f5238cab17dd7dd209baa57eaed7a8934b431810b2c674fb0e18723400f08eda"
+    },
+    {
+      "name": "imessage",
+      "version": "1.0.0",
+      "description": "iMessage 渠道(macOS 本地):chat.db 只读增量轮询(ROWID 游标落文件,首拍只取最新一条),chat.guid 派生 dm/group,触发词门控,陌生人配对认领,osascript 出站脱敏。配置:{db_path?, outbox_interval_s?, send_command?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel"],
+      "file": "plugins/imessage.ts",
+      "sha256": "5b6af78e3506638ec75137adf945f1c3ded5c9849ad6016940945813fd0b8077"
+    },
+    {
+      "name": "line",
+      "version": "1.0.0",
+      "description": "LINE 渠道:X-Line-Signature 验签,60s 被动 replyToken 优先/超窗 push,message id 重放去重,陌生人配对认领,群聊触发词门控,出站脱敏。配置:{channel_secret, channel_access_token, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/line.ts",
+      "sha256": "edffe8d2c17c9ec4320300f4f5e680e6e11ed194fde7c803781b78217cefffb4"
+    },
+    {
+      "name": "mattermost",
+      "version": "1.0.0",
+      "description": "Mattermost 渠道:Outgoing Webhook token 验证(未配一律 401 不裸奔),team_id 旁证防串团队,post_id 重放去重,陌生人配对认领,REST 出站脱敏。配置:{server_url, bot_token?, outgoing_token?, team_id?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/mattermost.ts",
+      "sha256": "94540ebebacfa8373379613ce364ee7767d5de22776590787725a30b36e15864"
     }
   ]
 }

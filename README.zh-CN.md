@@ -40,6 +40,10 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `signal` | `channel` | Signal 渠道（signal-cli JSON-RPC stdio）：dm/group 信封区分、触发词门控、配对认领、子进程干净退出 |
 | `googlechat` | `channel` `http` | Google Chat 渠道（签名 JWT / verification_token 双闸）：space 白名单、DM 空间识别、配对认领、出站脱敏 |
 | `msteams` | `channel` `http` | Microsoft Teams 渠道（Bot Framework）：入站验签、dm/group 区分、mention 剥词、OAuth 缓存、出站脱敏 |
+| `whatsapp` | `channel` `http` | WhatsApp 渠道（官方 Business Cloud API）：webhook 验签、重放去重、配对认领、群聊门控、出站脱敏 |
+| `imessage` | `channel` | iMessage 渠道（macOS 本地）：chat.db 只读增量轮询、guid 派生 dm/group、配对认领、osascript 出站脱敏 |
+| `line` | `channel` `http` | LINE 渠道（验签 webhook）：60s 被动 reply 后转 push、重放去重、配对认领、群聊门控 |
+| `mattermost` | `channel` `http` | Mattermost 渠道（Outgoing Webhook + REST）：token 验证、team 旁证、重放去重、配对认领、出站脱敏 |
 
 ## 使用（用户）
 

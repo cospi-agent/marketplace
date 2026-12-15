@@ -40,6 +40,10 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `signal` | `channel` | Signal channel (signal-cli JSON-RPC stdio): dm/group envelopes, trigger-word gating, pairing, clean subprocess shutdown |
 | `googlechat` | `channel` `http` | Google Chat channel (signed JWT or verification token): space allowlist, DM-space detection, pairing, redacted outbound |
 | `msteams` | `channel` `http` | Microsoft Teams channel (Bot Framework): signed inbound, dm/group split, mention stripping, cached OAuth, redacted outbound |
+| `whatsapp` | `channel` `http` | WhatsApp channel (official Business Cloud API): signed webhooks, replay dedup, pairing, group gating, redacted outbound |
+| `imessage` | `channel` | iMessage channel (macOS local): read-only chat.db incremental polling, guid-derived dm/group, pairing, redacted osascript sends |
+| `line` | `channel` `http` | LINE channel (signed webhook): passive reply within 60s then push, replay dedup, pairing, group gating |
+| `mattermost` | `channel` `http` | Mattermost channel (outgoing webhook + REST): token check, team scoping, replay dedup, pairing, redacted outbound |
 
 ## Usage
 
