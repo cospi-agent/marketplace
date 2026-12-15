@@ -190,6 +190,24 @@
       "permissions": ["cron", "sync", "submit", "events", "knowledge"],
       "file": "plugins/node-sync.ts",
       "sha256": "c896a34a2c6c808906510e937735217b7ab95d9a4dd5d2d2ca26f76d35c4bce8"
+    },
+    {
+      "name": "agent-mesh-hub",
+      "version": "1.0.0",
+      "description": "主从协同 Hub 模式(config.mode=hub,与 agent-mesh-node 同文件双登记档之一):register/stream(SSE)/reply 三端点 Bearer 验签,api.exec 按标签路由在线子节点,mesh_dispatch 持久化队列 + 离线补拉,mesh_escalate 经 trigger 交人、mesh_wiki_query 按 ACL 派查询工单。配置:{mode, nodes, max_hops?}",
+      "author": "cospi",
+      "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
+      "file": "plugins/agent-mesh.ts",
+      "sha256": "5c286b9b1254d5032aad6e29bc5bde99bd3d7ffc3a2819fb0e7d6d0baecfcd7e"
+    },
+    {
+      "name": "agent-mesh-node",
+      "version": "1.0.0",
+      "description": "主从协同 Node 模式(config.mode=node,与 agent-mesh-hub 同文件双登记档之一):主动出站长连(NAT 友好)+ 断线退避补拉,hop_count 超限与 person 越权 fail-closed 拒绝,api.submit 幂等建票执行,报告/求助/摘要经 effect 异步回推(全链 api.redact)。配置:{mode, hub_url, token, tags?, heartbeat_s?, max_hops?, allow_persons?}",
+      "author": "cospi",
+      "permissions": ["submit", "effect", "events", "cron"],
+      "file": "plugins/agent-mesh.ts",
+      "sha256": "5c286b9b1254d5032aad6e29bc5bde99bd3d7ffc3a2819fb0e7d6d0baecfcd7e"
     }
   ]
 }

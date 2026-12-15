@@ -45,6 +45,8 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `line` | `channel` `http` | LINE channel (signed webhook): passive reply within 60s then push, replay dedup, pairing, group gating |
 | `mattermost` | `channel` `http` | Mattermost channel (outgoing webhook + REST): token check, team scoping, replay dedup, pairing, redacted outbound |
 | `node-sync` | `cron` `sync` `submit` `events` `knowledge` | Multi-node sync & tool distribution: conflict-safe git branches (never overwrite), read-only team overlays with hash guards, per-node JSONL fact shards via `api.sync` |
+| `agent-mesh-hub` | `http` `effect` `exec` `trigger` `events` `submit` | Master–slave hub (same file as `agent-mesh-node`): signed SSE envelope downlink, tag-routed `remote_exec`, durable dispatch queue, reverse escalation |
+| `agent-mesh-node` | `submit` `effect` `events` `cron` | Master–slave node: NAT-friendly outbound streaming with backlog catch-up, hop-limit/person checks fail-closed, idempotent local tickets, redacted async reports |
 
 ## Usage
 
