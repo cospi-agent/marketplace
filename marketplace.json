@@ -19,6 +19,33 @@
       "permissions": ["cron"],
       "file": "plugins/greeter.ts",
       "sha256": "76690c412ff51d9402018aae229ebbe0c34db269603fb49a245edff8ac4256c8"
+    },
+    {
+      "name": "self-review",
+      "version": "1.0.0",
+      "description": "定期自我复盘:扫 <stateDir>/archive/ 窗口期归档,有活动才派一张结构化复盘工单(无活动静默,同窗口幂等),回推渠道按 <adapter>:<target> 约定。配置:{schedule_s?, window_days?, channel?, target?, alias?}",
+      "author": "cospi",
+      "permissions": ["cron", "submit"],
+      "file": "plugins/self-review.ts",
+      "sha256": "276474929634d8df2b303e6c5c355dd1a1bb6dfe372a05c8aa354908b1c42c1f"
+    },
+    {
+      "name": "skill-distill",
+      "version": "1.0.0",
+      "description": "高频任务自动提炼 Skill 候选:监听 stage.changed(ready)只存脱敏轻量摘要,同主题达阈值派只读提炼票产 skills 候选草稿(禁覆写用户 skill,同 slug 只提案一次)。配置:{min_occurrences?, interval_s?, max_candidates?, alias?}",
+      "author": "cospi",
+      "permissions": ["events", "cron", "submit"],
+      "file": "plugins/skill-distill.ts",
+      "sha256": "bb47e8e4386f7c9770d8632582618af1c833dff36df0ba8c6e1215db55cc984c"
+    },
+    {
+      "name": "local-notes-sync",
+      "version": "1.0.0",
+      "description": "本地 Markdown/Obsidian 笔记增量同步进知识索引:sha256 游标增量与删除同步,硬跳过 .git/.obsidian/node_modules 与敏感文件,正文脱敏后入索引。配置:{roots, include?, exclude?, interval_s?, owner_person?}",
+      "author": "cospi",
+      "permissions": ["cron", "knowledge"],
+      "file": "plugins/local-notes-sync.ts",
+      "sha256": "f5e4a542bb5779ef339f365432307d3ed323502ab4fe21c32581cceab60cddcb"
     }
   ]
 }

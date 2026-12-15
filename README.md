@@ -24,6 +24,9 @@ tools/validate.mjs        索引校验门(名字/sha256/permissions;CI 必跑)
 | --- | --- | --- |
 | `deepwiki` | `submit` `cron` | 定期 clone/pull 托管仓库，派 worker 生成/更新中文 wiki 到 `<stateDir>/wiki/<repo>/`（自 cospi 仓库迁出的可选插件） |
 | `greeter` | `cron` | 定时问候示例，模板产物，学插件结构照它 |
+| `self-review` | `cron` `submit` | 定期自我复盘：扫归档活动，有事才派结构化复盘工单（无活动静默、同窗口幂等） |
+| `skill-distill` | `events` `cron` `submit` | 高频任务自动提炼 Skill 候选：脱敏轻量观察 + 阈值触发只读提炼票，绝不覆写用户 skill |
+| `local-notes-sync` | `cron` `knowledge` | 本地 Markdown/Obsidian 笔记增量同步进知识索引（sha256 游标、敏感文件硬跳过、脱敏入库） |
 
 ## 使用（用户）
 
