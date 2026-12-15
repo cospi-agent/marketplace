@@ -1,0 +1,204 @@
+// plugins/telegram.ts 测试:webhook 验签、私聊/群聊入站、陌生人 Pairing 认领、脱敏、长轮询生命周期。零网络。
+import { makeApi, mockFetch, res, makeReqRes, ok, finish } from "./harness.mjs";
+
+const { default: setup } = await import("../plugins/telegram.ts");
+
+function delay(ms) {
+  const { promise, resolve } = Promise.withResolvers();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
+const SECRET = "huntr2-beef"; // 出站脱敏探针
+const BOT_TOKEN = "tg-tok-XYZ";
+
+// —— 注入 fetch:telegram sendMessage + daemon 认领面 + getUpdates ——
+const state = { identities: [], listFail: false, issueFail: false };
+const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
+  const body = call.body ? JSON.parse(call.body) : {};
+  if (call.url.includes("/v1/admin/identity")) {
+    if (body.op === "list") {
+      if (state.listFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, identities: state.identities });
+    }
+    if (body.op === "issue") {
+      if (state.issueFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, code: "CODE123", expiresTs: "2026-12-16T12:00:00.000Z" });
+    }
+  }
+  if (call.url.includes("getUpdates")) {
+    await delay(5); // 模拟网络往返,避免微任务饥饿
+    return res(200, { ok: true, result: [] });
+  }
+  return res(200, { ok: true, result: {} });
+});
+
+const { api, calls } = makeApi({ secrets: [SECRET] });
+setup(api, {
+  bot_token: BOT_TOKEN,
+  mode: "webhook",
+  webhook_secret: "hook-sec",
+  bot_username: "MyCospiBot",
+  allow_users: ["200"],
+  daemon_url: "http://127.0.0.1:3999",
+  daemon_token: "daemon-tok",
+  fetch: fakeFetch,
+});
+
+const wh = calls.http.find((h) => h.path === "webhook");
+ok(!!wh && wh.method === "POST", "webhook 模式挂出 POST webhook 路由");
+
+async function fire(update, secret) {
+  const { req, res: r, url, sent } = makeReqRes({
+    method: "POST",
+    url: "/webhook",
+    body: update,
+    headers: secret !== undefined ? { "x-telegram-bot-api-secret-token": secret } : {},
+  });
+  await wh.handler(req, r, url);
+  return sent;
+}
+
+// ① 验签失败 401
+{
+  const sent = await fire({ message: {} }, "wrong-secret");
+  ok(sent.status === 401, "①错 webhook secret → 401");
+  const sent2 = await fire({ message: {} }, undefined);
+  ok(sent2.status === 401, "①缺 secret 头 → 401");
+}
+{
+  // 未配 webhook_secret 一律 401(不裸奔)
+  const bare = makeApi({ secrets: [] });
+  setup(bare.api, { bot_token: BOT_TOKEN, mode: "webhook", fetch: fakeFetch });
+  const h = bare.calls.http.find((x) => x.path === "webhook");
+  const { req, res: r, url, sent } = makeReqRes({ method: "POST", url: "/webhook", body: {}, headers: { "x-telegram-bot-api-secret-token": "anything" } });
+  await h.handler(req, r, url);
+  ok(sent.status === 401, "①未配 webhook_secret → 一律 401");
+}
+ok(calls.ingest.length === 0, "①验签失败不 ingest");
+
+// ② 合法私聊 webhook → ingest(绑定用户)
+state.identities = [{ provider: "telegram", external_id: "100", person_id: "p100" }];
+{
+  const sent = await fire({ message: { from: { id: 100 }, chat: { id: 100, type: "private" }, text: "hello" } }, "hook-sec");
+  ok(sent.status === 200 && sent.body === "{}", "②合法 update → 200 {}");
+  const ing = calls.ingest.at(-1);
+  ok(!!ing && ing.target === "dm:100" && ing.user === "100" && ing.text === "hello", "②私聊 ingest target=dm:<chat_id> user=from.id text 原文");
+}
+
+// ② 绑定判定:person_id 非空 → 放行(上面已验);resolveSender/resolveTarget 无状态翻译
+{
+  const def = calls.channels[0];
+  ok(def.name === "telegram", "③channel name=telegram");
+  const s = def.resolveSender({ target: "dm:100", user: "100", text: "x", raw: { from: { id: 100 } } });
+  ok(s?.provider === "telegram" && s?.external_id === "100", "③resolveSender: raw.from.id → provider=telegram");
+  ok(JSON.stringify(def.resolveTarget("dm:5")) === JSON.stringify({ kind: "dm", id: "5" }), "③resolveTarget dm:<id>");
+  ok(JSON.stringify(def.resolveTarget("group:9")) === JSON.stringify({ kind: "group", id: "9" }), "③resolveTarget group:<id>");
+}
+
+// 陌生人私聊 → 不 ingest + 一次性认领码话术
+{
+  const before = calls.ingest.length;
+  const sent = await fire({ message: { from: { id: 300 }, chat: { id: 300, type: "private" }, text: "hi" } }, "hook-sec");
+  ok(sent.status === 200, "陌生人 update 仍回 200(已处理=拒绝)");
+  ok(calls.ingest.length === before, "陌生人私聊绝不 ingest");
+  const out = fcalls.find((c) => c.url.includes("sendMessage") && c.body?.includes("300"));
+  const msg = out ? JSON.parse(out.body).text : "";
+  ok(msg.includes("认领码 CODE123") && msg.includes("cospi identity bind CODE123") && msg.includes("2026-12-16T12:00:00.000Z"), "陌生人回认领码话术(含 code/到期/bind 命令)");
+  ok(calls.submit.length === 0, "陌生人不静默映射/派单(submit 零调用)");
+}
+
+// allow_users 直接放行(不查 daemon)
+{
+  const before = calls.ingest.length;
+  await fire({ message: { from: { id: 200 }, chat: { id: 200, type: "private" }, text: "allow me" } }, "hook-sec");
+  const ing = calls.ingest.at(-1);
+  ok(calls.ingest.length === before + 1 && ing.target === "dm:200" && ing.text === "allow me", "allow_users 放行 ingest");
+  const daemonCalls = fcalls.filter((c) => c.url.includes("/v1/admin/identity") && c.body?.includes('"200"'));
+  ok(daemonCalls.length === 0, "allow_users 不打 daemon 认领面");
+}
+
+// daemon 失败 → fail-closed 拒绝
+{
+  state.listFail = true;
+  const before = calls.ingest.length;
+  await fire({ message: { from: { id: 400 }, chat: { id: 400, type: "private" }, text: "help" } }, "hook-sec");
+  ok(calls.ingest.length === before, "daemon 不可达 fail-closed 不 ingest");
+  const out = fcalls.filter((c) => c.url.includes("sendMessage")).at(-1);
+  const msg = out ? JSON.parse(out.body).text : "";
+  ok(msg.includes("拒绝") && msg.includes("fail-closed"), "daemon 失败回拒绝话术(fail-closed)");
+  state.listFail = false;
+}
+
+// 群聊过滤:无触发词忽略、触发词/mention 命中剥词后 ingest;不发配对码
+{
+  const before = calls.ingest.length;
+  await fire({ message: { from: { id: 500 }, chat: { id: -100123, type: "supergroup" }, text: "纯闲聊" } }, "hook-sec");
+  ok(calls.ingest.length === before, "群聊无触发词不 ingest");
+
+  await fire({ message: { from: { id: 500 }, chat: { id: -100123, type: "supergroup" }, text: "/cospi 帮我看看" } }, "hook-sec");
+  const ing1 = calls.ingest.at(-1);
+  ok(ing1?.target === "group:-100123" && ing1.text === "帮我看看", "群聊触发词命中 → ingest target=group:<id> 且剥词");
+
+  await fire(
+    {
+      message: {
+        from: { id: 500 },
+        chat: { id: -100123, type: "supergroup" },
+        text: "@MyCospiBot 请分析",
+        entities: [{ type: "mention", offset: 0, length: 11 }],
+      },
+    },
+    "hook-sec",
+  );
+  const ing2 = calls.ingest.at(-1);
+  ok(ing2?.target === "group:-100123" && ing2.text === "请分析", "群聊 @bot mention 命中 → ingest 且剥 mention");
+  const claimMsg = fcalls.filter((c) => c.url.includes("sendMessage") && c.body?.includes("认领码"));
+  ok(claimMsg.length === 1, "群聊不发配对码(防刷屏,认领码话术仍只有一条)");
+}
+
+// ④ 出站脱敏零泄漏
+{
+  await calls.channels[0].send("dm:5", `password is ${SECRET}!`);
+  const out = fcalls.filter((c) => c.url.includes("sendMessage")).at(-1);
+  const parsed = JSON.parse(out.body);
+  ok(parsed.chat_id === "5", "send 出站 chat_id 取 target 前缀后 id");
+  ok(parsed.text === "password is [REDACTED]!", "④send 文本经 api.redact");
+  ok(!out.body.includes(SECRET), "④出站 body 不含明文密钥");
+}
+
+// ⑤ onStop 干净退出
+{
+  let threw = false;
+  try {
+    for (const fn of calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤webhook 实例 onStop 不抛");
+}
+
+// polling 模式:长轮询 + onStop 后循环退出
+{
+  const pollApi = makeApi({ secrets: [] });
+  const { fetch: pf, calls: pcalls } = mockFetch(async (call) => {
+    await delay(5);
+    return res(200, { ok: true, result: [] });
+  });
+  setup(pollApi.api, { bot_token: BOT_TOKEN, mode: "polling", fetch: pf });
+  await delay(20);
+  const ups = pcalls.filter((c) => c.url.includes("getUpdates"));
+  ok(ups.length > 0 && ups[0].url.includes("timeout=50") && ups[0].url.includes("offset="), "polling 起 getUpdates 长轮询(timeout=50,offset 推进)");
+  let threw = false;
+  try {
+    for (const fn of pollApi.calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤polling 实例 onStop 不抛(abort + await 循环退出)");
+  const n = pcalls.length;
+  await delay(30);
+  ok(pcalls.length === n, "⑤onStop 后轮询循环退出,fetch 不再被调");
+}
+
+finish();

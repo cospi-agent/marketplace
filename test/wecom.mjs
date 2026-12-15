@@ -1,0 +1,206 @@
+// plugins/wecom.ts 测试:回调验签/加解密(自造同规则 AES fixture)、echostr 回显、私聊/群聊入站、
+// 陌生人 Pairing 认领、access_token 缓存、脱敏、onStop。零网络。
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { makeApi, mockFetch, res, makeReqRes, ok, finish } from "./harness.mjs";
+
+const { default: setup } = await import("../plugins/wecom.ts");
+
+const SECRET = "huntr2-beef"; // 出站脱敏探针
+const CORP_ID = "ww-corp-123";
+const CB_TOKEN = "wecom-cb-tok";
+const AES_KEY_B64 = randomBytes(32).toString("base64").replace(/=+$/, ""); // 43 字节 EncodingAESKey
+
+// 与插件同一套规则造加密 fixture:16B 随机 + 4B 网络序长度 + msg + receiveid,pkcs7 补齐 32 字节块,AES-256-CBC(iv=key 前 16 字节)
+function encryptMsg(msg, receiveid) {
+  const keyBuf = Buffer.from(`${AES_KEY_B64}=`, "base64");
+  const msgBuf = Buffer.from(msg, "utf8");
+  const plain = Buffer.concat([randomBytes(16), Buffer.alloc(4), msgBuf, Buffer.from(receiveid, "utf8")]);
+  plain.writeUInt32BE(msgBuf.length, 16);
+  const pad = 32 - (plain.length % 32);
+  const padded = Buffer.concat([plain, Buffer.alloc(pad, pad)]);
+  const cipher = createCipheriv("aes-256-cbc", keyBuf, keyBuf.subarray(0, 16));
+  cipher.setAutoPadding(false);
+  return Buffer.concat([cipher.update(padded), cipher.final()]).toString("base64");
+}
+const sign = (ts, nonce, encrypt) => createHash("sha1").update([CB_TOKEN, ts, nonce, encrypt].sort().join("")).digest("hex");
+
+const msgXml = (from, content, opts = {}) =>
+  `<xml><ToUserName><![CDATA[${CORP_ID}]]></ToUserName><FromUserName><![CDATA[${from}]]></FromUserName>` +
+  `<CreateTime>1348831860</CreateTime><MsgType><![CDATA[${opts.msgType ?? "text"}]]></MsgType>` +
+  `<Content><![CDATA[${content}]]></Content>` +
+  (opts.chatId ? `<ChatId><![CDATA[${opts.chatId}]]></ChatId>` : "") +
+  `<AgentID>1000002</AgentID></xml>`;
+
+// —— 注入 fetch:企业微信 API + daemon 认领面 ——
+const state = { identities: [], listFail: false };
+let tokenFetches = 0;
+const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
+  if (call.url.includes("/cgi-bin/gettoken")) {
+    tokenFetches++;
+    return res(200, { errcode: 0, errmsg: "ok", access_token: "AT-1", expires_in: 7200 });
+  }
+  if (call.url.includes("/v1/admin/identity")) {
+    const body = JSON.parse(call.body);
+    if (body.op === "list") {
+      if (state.listFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, identities: state.identities });
+    }
+    return res(200, { ok: true, code: "CODE123", expiresTs: "2026-12-16T12:00:00.000Z" });
+  }
+  return res(200, { errcode: 0, errmsg: "ok" });
+});
+
+const { api, calls } = makeApi({ secrets: [SECRET] });
+setup(api, {
+  corp_id: CORP_ID,
+  agent_id: "1000002",
+  secret: "wecom-app-secret",
+  token: CB_TOKEN,
+  encoding_aes_key: AES_KEY_B64,
+  allow_users: ["zhangsan"],
+  daemon_url: "http://127.0.0.1:3999",
+  daemon_token: "daemon-tok",
+  fetch: fakeFetch,
+});
+
+const getH = calls.http.find((h) => h.method === "GET" && h.path === "callback");
+const postH = calls.http.find((h) => h.method === "POST" && h.path === "callback");
+ok(!!getH && !!postH, "挂出 GET/POST callback 路由");
+
+async function firePost(xml, { receiveid = CORP_ID, sigOverride } = {}) {
+  const enc = encryptMsg(xml, receiveid);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = "n0nce";
+  const { req, res: r, url, sent } = makeReqRes({
+    method: "POST",
+    url: `/callback?msg_signature=${sigOverride ?? sign(ts, nonce, enc)}&timestamp=${ts}&nonce=${nonce}`,
+    body: `<xml><ToUserName><![CDATA[ww-corp-123]]></ToUserName><Encrypt><![CDATA[${enc}]]></Encrypt></xml>`,
+  });
+  await postH.handler(req, r, url);
+  return sent;
+}
+
+async function fireGet(echoText, { receiveid = CORP_ID, sigOverride } = {}) {
+  const enc = encryptMsg(echoText, receiveid);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = "n0nce";
+  const { req, res: r, url, sent } = makeReqRes({
+    method: "GET",
+    url: `/callback?msg_signature=${sigOverride ?? sign(ts, nonce, enc)}&timestamp=${ts}&nonce=${nonce}&echostr=${encodeURIComponent(enc)}`,
+  });
+  await getH.handler(req, r, url);
+  return sent;
+}
+
+// ① GET URL 验证:错签名 401;合法 echostr 明文原样回显;receiveid 不符 401
+ok((await fireGet("echo-abc", { sigOverride: "deadbeef" })).status === 401, "①GET 错 msg_signature → 401");
+{
+  const sent = await fireGet("echo-abc");
+  ok(sent.status === 200 && sent.body === "echo-abc", "GET echostr 验证:解密明文原样 200 回显");
+}
+ok((await fireGet("echo-xyz", { receiveid: "ww-other" })).status === 401, "①GET receiveid 不符 corp_id → 401");
+
+// ① POST 验签/校验失败:错签名 401、receiveid 不符 401
+ok((await firePost(msgXml("u1", "hi"), { sigOverride: "deadbeef" })).status === 401, "①POST 错 msg_signature → 401");
+ok((await firePost(msgXml("u1", "hi"), { receiveid: "ww-other" })).status === 401, "①POST receiveid 不符 corp_id → 401(防串租户)");
+ok(calls.ingest.length === 0, "①验签/校验失败不 ingest");
+
+// ② 合法加密私聊消息 → ingest dm:<FromUserName>
+{
+  const sent = await firePost(msgXml("zhangsan", "hello"));
+  ok(sent.status === 200 && sent.body === "", "②合法密文 POST → 200 空 body");
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:zhangsan" && ing.user === "zhangsan" && ing.text === "hello", "②私聊 → ingest dm:<FromUserName>");
+}
+
+// 只认 text:非 text MsgType 忽略
+{
+  const before = calls.ingest.length;
+  await firePost(msgXml("zhangsan", "evt", { msgType: "event" }));
+  ok(calls.ingest.length === before, "非 text MsgType 忽略不 ingest");
+}
+
+// 陌生人私聊 → 不 ingest + 一次性认领码话术
+{
+  const before = calls.ingest.length;
+  await firePost(msgXml("stranger", "hi"));
+  ok(calls.ingest.length === before, "陌生人私聊绝不 ingest");
+  const out = fcalls.find((c) => c.url.includes("/cgi-bin/message/send") && c.body?.includes("stranger"));
+  const content = out ? JSON.parse(out.body).text.content : "";
+  ok(content.includes("认领码 CODE123") && content.includes("cospi identity bind CODE123"), "陌生人回认领码话术(含 code/bind 命令)");
+  ok(calls.submit.length === 0, "陌生人不静默映射/派单(submit 零调用)");
+}
+
+// 绑定后 → 放行 ingest
+{
+  state.identities = [{ provider: "wecom", external_id: "lisi", person_id: "p1" }];
+  await firePost(msgXml("lisi", "bound says"));
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:lisi" && ing.text === "bound says", "绑定后放行 ingest");
+}
+
+// daemon 失败 → fail-closed
+{
+  state.listFail = true;
+  const before = calls.ingest.length;
+  await firePost(msgXml("wangwu", "help"));
+  ok(calls.ingest.length === before, "daemon 不可达 fail-closed 不 ingest");
+  const out = fcalls.filter((c) => c.url.includes("/cgi-bin/message/send") && c.body?.includes("wangwu")).at(-1);
+  const content = out ? JSON.parse(out.body).text.content : "";
+  ok(content.includes("拒绝") && content.includes("fail-closed"), "daemon 失败回拒绝话术(fail-closed)");
+  state.listFail = false;
+}
+
+// ③ 群聊:ChatId 非空 → group 区分 + 触发词过滤(剥词);不发配对码
+{
+  const before = calls.ingest.length;
+  await firePost(msgXml("u1", "纯闲聊", { chatId: "chat1" }));
+  ok(calls.ingest.length === before, "群聊无触发词不 ingest");
+
+  await firePost(msgXml("u1", "/cospi 干活", { chatId: "chat1" }));
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "group:chat1" && ing.user === "u1" && ing.text === "干活", "③群聊 ChatId → ingest group:<ChatId> 且剥词");
+
+  const claimMsgs = fcalls.filter((c) => c.url.includes("message/send") && c.body?.includes("认领码"));
+  ok(claimMsgs.length === 1, "群聊不发配对码(认领码话术只有一条)");
+}
+
+// ③ resolveSender / resolveTarget 无状态翻译
+{
+  const def = calls.channels[0];
+  ok(def.name === "wecom", "③channel name=wecom");
+  const s = def.resolveSender({ target: "dm:u1", user: "u1", text: "x", raw: { FromUserName: "u1" } });
+  ok(s?.provider === "wecom" && s?.external_id === "u1", "③resolveSender: raw.FromUserName → provider=wecom");
+  ok(JSON.stringify(def.resolveTarget("dm:5")) === JSON.stringify({ kind: "dm", id: "5" }), "③resolveTarget dm:<id>");
+  ok(JSON.stringify(def.resolveTarget("group:9")) === JSON.stringify({ kind: "group", id: "9" }), "③resolveTarget group:<id>");
+}
+
+// ④ 出站脱敏零泄漏(dm → message/send,group → appchat/send)
+{
+  await calls.channels[0].send("dm:u1", `leak ${SECRET}!`);
+  const dmOut = fcalls.filter((c) => c.url.includes("/cgi-bin/message/send")).at(-1);
+  ok(dmOut.url.includes("access_token=AT-1"), "send 带 access_token");
+  ok(JSON.parse(dmOut.body).text.content === "leak [REDACTED]!", "④dm 出站 text.content 经 api.redact");
+  ok(!dmOut.body.includes(SECRET), "④出站 body 不含明文密钥");
+
+  await calls.channels[0].send("group:chat1", `group ${SECRET}`);
+  const gOut = fcalls.filter((c) => c.url.includes("/cgi-bin/appchat/send")).at(-1);
+  const gBody = JSON.parse(gOut.body);
+  ok(gBody.chatid === "chat1" && gBody.text.content === "group [REDACTED]", "④group 出站走 appchat/send 且脱敏");
+}
+
+// access_token 缓存:全部 send 只取一次 token
+ok(tokenFetches === 1, `access_token 按 expires_in 缓存,多轮 send 只取一次 token(实际 ${tokenFetches} 次)`);
+
+// ⑤ onStop 干净退出
+{
+  let threw = false;
+  try {
+    for (const fn of calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤onStop 不抛(无定时器/WS,句柄已清)");
+}
+
+finish();

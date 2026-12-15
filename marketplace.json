@@ -73,6 +73,42 @@
       "permissions": ["channel", "http"],
       "file": "plugins/custom-channel-bridge.ts",
       "sha256": "1f8413e76b4683e92dbfcd0acff01a17dc6fea855f840fd766fa65ede59c4406"
+    },
+    {
+      "name": "telegram",
+      "version": "1.0.0",
+      "description": "Telegram 渠道:webhook(secret 验签)/getUpdates 长轮询双模式,陌生人私聊走 claim_code 配对认领,群聊仅 @机器人/触发词响应,出站脱敏。配置:{bot_token, mode?, webhook_secret?, allow_users?, trigger_words?, bot_username?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/telegram.ts",
+      "sha256": "73b581e114746de8e94a51aaff0c5a3809d492a846c0da2767173dfeb5929f8d"
+    },
+    {
+      "name": "discord",
+      "version": "1.0.0",
+      "description": "Discord 渠道:零 SDK Gateway(identify/心跳/MESSAGE_CONTENT Intent),interactions ed25519 验签 + PING,guild_ids 白名单,陌生人配对认领,群聊 mention/触发词过滤,出站脱敏。配置:{bot_token, public_key?, guild_ids?, allow_users?, trigger_words?, bot_user_id?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/discord.ts",
+      "sha256": "743df1faaee1d554090af8977c50949e6e0e420b95bc5a94447cc676a6c8c609"
+    },
+    {
+      "name": "slack",
+      "version": "1.0.0",
+      "description": "Slack 渠道(Events API):X-Slack-Signature 验签 + 时间窗防重放,url_verification,app_mention/触发词过滤,陌生人配对认领,chat.postMessage 出站脱敏。配置:{bot_token, signing_secret, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/slack.ts",
+      "sha256": "8e0c08d48df072aed65acfdb956074a0cec7c952ed546be219ed88c772f27be4"
+    },
+    {
+      "name": "wecom",
+      "version": "1.0.0",
+      "description": "企业微信渠道:回调 AES-256-CBC 解密 + msg_signature 验签(纯 node:crypto),GET echostr 验证回显,群聊/私聊隔离,access_token 缓存,出站脱敏。配置:{corp_id, agent_id, secret, token, encoding_aes_key, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/wecom.ts",
+      "sha256": "8746d87a00bed721ced0a6af537f26ea8181048e66b8dae67f7249b533c6b254"
     }
   ]
 }

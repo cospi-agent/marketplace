@@ -32,6 +32,10 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `approval-im` | `effect` `http` `events` `trigger` | 审批效果消费与交互回执：审批卡片幂等外发，回调验签防重放，决议经 trigger 回写引擎 |
 | `ops-alert` | `events` `effect` | 运维/漂移/预算告警聚合：冷却去重 + 防风暴 + 退避重试推管理员，载荷脱敏 |
 | `custom-channel-bridge` | `channel` `http` | 企业自有渠道标准化桥接：入站验签 + 字段映射进标准渠道，出站超时投递 + 群聊隔离 |
+| `telegram` | `channel` `http` | Telegram 渠道（webhook/长轮询）：陌生人配对认领、群聊触发词过滤、出站脱敏 |
+| `discord` | `channel` `http` | Discord 渠道（零 SDK Gateway + Interactions 验签）：guild 白名单、配对认领、mention 过滤 |
+| `slack` | `channel` `http` | Slack 渠道（Events API 验签）：app_mention/触发词过滤、配对认领、出站脱敏 |
+| `wecom` | `channel` `http` | 企业微信渠道（回调加解密验签）：群聊/私聊隔离、token 缓存、出站脱敏 |
 
 ## 使用（用户）
 

@@ -1,0 +1,344 @@
+import { createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PluginApi } from "@cospi/plugin";
+
+/** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
+type FetchLike = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+interface WecomConfig {
+  /** 企业 ID(登记写 "env:WECOM_CORP_ID"),回调解密后校验 receiveid。 */
+  corp_id: string;
+  /** 自建应用 AgentId(收发消息用)。 */
+  agent_id: string;
+  /** 应用 Secret(登记写 "env:WECOM_SECRET"),取 access_token 用。 */
+  secret: string;
+  /** 回调 Token(登记写 "env:WECOM_CALLBACK_TOKEN"),回调验签用。 */
+  token: string;
+  /** 回调 EncodingAESKey(登记写 "env:WECOM_AES_KEY"),回调加解密用。 */
+  encoding_aes_key: string;
+  /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
+  allow_users?: string[];
+  /** 群聊触发词(命中才 ingest,剥词后入库);默认 ["/cospi"]。 */
+  trigger_words?: string[];
+  /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
+  daemon_url?: string;
+  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
+  daemon_token?: string;
+  /** 企业微信 API 基址;缺省 https://qyapi.weixin.qq.com(可指向回环 mock)。 */
+  api_base?: string;
+  fetch?: FetchLike;
+}
+
+type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): AsyncIterator<Buffer | string> };
+
+/**
+ * 企业微信渠道插件:回调加解密入站(手写 AES-256-CBC,零 SDK 依赖)+ message/appchat 出站。
+ *
+ * 登记(plugins.json 条目形状):
+ *   { "module": "<stateDir>/plugins/wecom.ts", "name": "wecom", "enabled": true,
+ *     "permissions": ["channel", "http"],
+ *     "config": { "corp_id": "env:WECOM_CORP_ID", "agent_id": "1000002",
+ *                 "secret": "env:WECOM_SECRET", "token": "env:WECOM_CALLBACK_TOKEN",
+ *                 "encoding_aes_key": "env:WECOM_AES_KEY", "allow_users": ["zhangsan"],
+ *                 "trigger_words": ["/cospi"], "api_base": "https://qyapi.weixin.qq.com",
+ *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *
+ * 关键设计与不变量:
+ * - 回调解密(纯 node:crypto):EncodingAESKey 补 "=" base64 解码 32 字节为 key,AES-256-CBC,
+ *   iv=key 前 16 字节,pkcs7 去填充;明文=16B 随机 + 4B 网络序长度 + msg + receiveid(尾部),
+ *   receiveid 必须等于 corp_id,否则 401(防串租户)。
+ * - 验签:msg_signature=sha1([token,timestamp,nonce,encrypt].sort().join("")),timingSafeEqual
+ *   恒时比较,失败一律 401。GET callback=URL 验证(验签 + 解密 echostr,明文 msg 段原样 200 回显)。
+ * - POST callback 只认 <MsgType>text</MsgType>(手写极简 XML 取标签,支持 CDATA):<ChatId> 非空 →
+ *   `group:<ChatId>`(群聊仅触发词命中才 ingest,剥触发词),否则 `dm:<FromUserName>`(陌生人走配对);
+ *   处理完回 200 空 body(可回 "")。resolveTarget 无状态前缀解析。
+ * - 陌生人拦截 + Pairing 认领(公共小段):私聊先过绑定判定(allow_users 直通,或 daemon 受信面
+ *   /v1/admin/identity {op:"list"} 里该 {provider:"wecom", external_id} 的 person_id 非空;
+ *   结果 60s TTL 缓存)。未绑定者绝不 ingest、绝不静默映射,发一次性认领码话术;daemon 不可达
+ *   fail-closed 拒绝。群聊不发配对码(防刷屏)。
+ * - 出站:access_token 按 expires_in 缓存、提前 5min 重取(qqbot 风格);dm → /cgi-bin/message/send,
+ *   group → /cgi-bin/appchat/send;文本一律 api.redact 后再进网络 body;出站超时 AbortSignal.timeout。
+ * - 绑定缓存 Map ≤512(超出淘汰最早项);onStop 清缓存,零悬空句柄。
+ */
+export default function setup(api: PluginApi, config: WecomConfig): void {
+  if (!config?.corp_id || !config?.agent_id || !config?.secret || !config?.token || !config?.encoding_aes_key) {
+    throw new Error("wecom: corp_id/agent_id/secret/token/encoding_aes_key 必填");
+  }
+  const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
+  const apiBase = (config.api_base ?? "https://qyapi.weixin.qq.com").replace(/\/+$/, "");
+  const triggerWords = config.trigger_words ?? ["/cospi"];
+
+  // —— 陌生人拦截 + Pairing 认领(公共小段,四渠道插件内联同一份;对接内核 claim_code 认领流)——
+  const bindCache = new Map<string, { bound: boolean; until: number }>();
+  function daemonBase(): string {
+    if (config.daemon_url) return config.daemon_url.replace(/\/+$/, "");
+    let port = 3000;
+    try {
+      const gw = JSON.parse(readFileSync(join(api.stateDir, "gw.json"), "utf8")) as { port?: number };
+      if (typeof gw.port === "number") port = gw.port;
+    } catch {
+      /* gw.json 缺失按默认端口 */
+    }
+    return `http://127.0.0.1:${port}`;
+  }
+  function daemonToken(): string {
+    if (config.daemon_token) return config.daemon_token;
+    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    try {
+      return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
+    } catch {
+      return "";
+    }
+  }
+  async function identityOp(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const r = await doFetch(`${daemonBase()}/v1/admin/identity`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${daemonToken()}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) throw new Error(`identity ${body.op} → HTTP ${r.status}`);
+    return (await r.json()) as Record<string, unknown>;
+  }
+  /** 私聊准入:返回 null=放行;返回字符串=拒绝并回该话术(fail-closed,绝不静默映射)。 */
+  async function gate(provider: string, externalId: string): Promise<string | null> {
+    if (config.allow_users?.includes(externalId)) return null;
+    const key = `${provider}:${externalId}`;
+    const hit = bindCache.get(key);
+    let bound: boolean;
+    if (hit && Date.now() < hit.until) {
+      bound = hit.bound;
+    } else {
+      try {
+        const data = await identityOp({ op: "list" });
+        const ids = Array.isArray(data.identities) ? data.identities : [];
+        bound = ids.some((row) => {
+          const r = row as { provider?: unknown; external_id?: unknown; person_id?: unknown };
+          return r?.provider === provider && r?.external_id === externalId && typeof r?.person_id === "string" && r.person_id !== "";
+        });
+      } catch (e) {
+        api.log(`wecom 身份校验失败(fail-closed): ${e instanceof Error ? e.message : e}`);
+        return "身份校验暂不可用,本次消息已拒绝(fail-closed),请稍后重试或联系管理员。";
+      }
+      bindCache.set(key, { bound, until: Date.now() + 60_000 });
+      if (bindCache.size > 512) bindCache.delete(bindCache.keys().next().value as string);
+    }
+    if (bound) return null;
+    try {
+      const data = await identityOp({ op: "issue", provider, external_id: externalId });
+      const code = String(data.code ?? "");
+      const expiresTs = String(data.expiresTs ?? "");
+      return `认领码 ${code}(一次性,至 ${expiresTs})。请本人在 WebApp/CLI 执行:cospi identity bind ${code} <person-id> 完成认领,然后重发消息`;
+    } catch (e) {
+      api.log(`wecom 认领码签发失败(fail-closed): ${e instanceof Error ? e.message : e}`);
+      return "身份未认领且认领服务暂不可用,本次消息已拒绝(fail-closed),请稍后重试或联系管理员。";
+    }
+  }
+  // —— 公共小段结束 ——
+
+  function xmlTag(xml: string, tag: string): string {
+    const m = new RegExp(`<${tag}>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))</${tag}>`).exec(xml);
+    return m ? (m[1] ?? m[2] ?? "") : "";
+  }
+  async function readBody(req: RawReq): Promise<string> {
+    const parts: Buffer[] = [];
+    for await (const c of req) parts.push(typeof c === "string" ? Buffer.from(c) : c);
+    return Buffer.concat(parts).toString("utf8");
+  }
+
+  // —— 回调加解密(纯 node:crypto,零 SDK)——
+  function decryptMsg(encryptB64: string): { msg: string; receiveid: string } {
+    const key = Buffer.from(`${config.encoding_aes_key}=`, "base64"); // 补 "=" 解码 32 字节
+    if (key.length !== 32) throw new Error("wecom: encoding_aes_key base64 解码须为 32 字节");
+    const data = Buffer.from(encryptB64, "base64");
+    const decipher = createDecipheriv("aes-256-cbc", key, key.subarray(0, 16)); // iv=key 前 16 字节
+    decipher.setAutoPadding(false);
+    const plain = Buffer.concat([decipher.update(data), decipher.final()]);
+    const pad = plain[plain.length - 1]; // pkcs7 去填充(WeChat 以 32 字节块补齐)
+    if (pad < 1 || pad > 32 || pad > plain.length) throw new Error("wecom: bad pkcs7 padding");
+    const body = plain.subarray(0, plain.length - pad);
+    if (body.length < 20) throw new Error("wecom: 明文过短");
+    const msgLen = body.readUInt32BE(16); // 4B 网络序长度
+    return {
+      msg: body.subarray(20, 20 + msgLen).toString("utf8"),
+      receiveid: body.subarray(20 + msgLen).toString("utf8"), // 尾部 receiveid
+    };
+  }
+  /** msg_signature=sha1([token,timestamp,nonce,encrypt].sort().join("")),timingSafeEqual 恒时比较。 */
+  function checkSignature(msgSignature: string, parts: [string, string, string, string]): boolean {
+    const want = Buffer.from(createHash("sha1").update([...parts].sort().join("")).digest("hex"), "utf8");
+    const got = Buffer.from(msgSignature, "utf8");
+    return want.length === got.length && timingSafeEqual(want, got);
+  }
+
+  // —— 出站(access_token 按 expires_in 缓存,提前 5min 重取)——
+  let token: { value: string; until: number } | undefined;
+  async function accessToken(): Promise<string> {
+    if (token && Date.now() < token.until) return token.value;
+    const r = await doFetch(
+      `${apiBase}/cgi-bin/gettoken?corpid=${encodeURIComponent(config.corp_id)}&corpsecret=${encodeURIComponent(config.secret)}`,
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    const data = (await r.json()) as { access_token?: string; expires_in?: string | number };
+    if (!data.access_token) throw new Error(`wecom gettoken: HTTP ${r.status}`);
+    const ttl = Number(data.expires_in ?? 7200) * 1000 - 300_000;
+    token = { value: data.access_token, until: Date.now() + Math.max(60_000, ttl) };
+    return token.value;
+  }
+
+  async function send(target: string, text: string): Promise<void> {
+    const at = target.indexOf(":");
+    const kind = at > 0 ? target.slice(0, at) : "";
+    const id = target.slice(at + 1);
+    if (!id || (kind !== "dm" && kind !== "group")) {
+      throw new Error(`wecom: bad target "${target}" (want dm:<userid>|group:<chatid>)`);
+    }
+    const tok = await accessToken();
+    const pathname = kind === "group" ? "/cgi-bin/appchat/send" : "/cgi-bin/message/send";
+    const body =
+      kind === "group"
+        ? { chatid: id, msgtype: "text", text: { content: api.redact(text).text } }
+        : { touser: id, agentid: config.agent_id, msgtype: "text", text: { content: api.redact(text).text } };
+    const r = await doFetch(`${apiBase}${pathname}?access_token=${encodeURIComponent(tok)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const data = (await r.json()) as { errcode?: number; errmsg?: string };
+    if (!r.ok || (typeof data?.errcode === "number" && data.errcode !== 0)) {
+      throw new Error(`wecom send: HTTP ${r.status} errcode=${data?.errcode ?? "?"}`);
+    }
+  }
+
+  const ingest = api.channel({
+    name: "wecom",
+    resolveSender: (e) => {
+      const id = (e.raw as { FromUserName?: unknown } | undefined)?.FromUserName;
+      return id === undefined || id === null || id === "" ? null : { provider: "wecom", external_id: String(id) };
+    },
+    resolveTarget: (t) => {
+      const at = t.indexOf(":");
+      return { kind: (at > 0 ? t.slice(0, at) : "") === "group" ? ("group" as const) : ("dm" as const), id: t.slice(at + 1) };
+    },
+    capabilities: ["dm", "group"],
+    send,
+  });
+
+  /** 剥触发词(群聊命中后入库前的文本整理)。 */
+  function stripTriggers(t: string): string {
+    let out = t;
+    for (const w of triggerWords) if (w) out = out.split(w).join(" ");
+    return out.replace(/\s+/g, " ").trim();
+  }
+
+  // —— 入站回调(GET=URL 验证,POST=密文消息)——
+  api.http({
+    method: "GET",
+    path: "callback",
+    handler: (req, res, url) => {
+      const q = url.searchParams;
+      const ts = q.get("timestamp") ?? "";
+      const nonce = q.get("nonce") ?? "";
+      const echostr = q.get("echostr") ?? "";
+      const sig = q.get("msg_signature") ?? "";
+      if (!checkSignature(sig, [config.token, ts, nonce, echostr])) {
+        res.writeHead(401, { "content-type": "text/plain" });
+        res.end("");
+        return true;
+      }
+      try {
+        const { msg, receiveid } = decryptMsg(echostr);
+        if (receiveid !== config.corp_id) {
+          res.writeHead(401, { "content-type": "text/plain" });
+          res.end("");
+          return true;
+        }
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end(msg); // URL 验证:明文 msg 段原样回显
+      } catch (e) {
+        api.log(`wecom echostr 解密失败: ${e instanceof Error ? e.message : e}`);
+        res.writeHead(401, { "content-type": "text/plain" });
+        res.end("");
+      }
+      return true;
+    },
+  });
+
+  api.http({
+    method: "POST",
+    path: "callback",
+    handler: async (req, res, url) => {
+      const rawBody = await readBody(req as unknown as RawReq);
+      const q = url.searchParams;
+      const ts = q.get("timestamp") ?? "";
+      const nonce = q.get("nonce") ?? "";
+      const sig = q.get("msg_signature") ?? "";
+      const encrypt = xmlTag(rawBody, "Encrypt");
+      const reject = (): true => {
+        res.writeHead(401, { "content-type": "text/plain" });
+        res.end("");
+        return true;
+      };
+      if (!encrypt || !checkSignature(sig, [config.token, ts, nonce, encrypt])) return reject();
+      let msgXml: string;
+      try {
+        const { msg, receiveid } = decryptMsg(encrypt);
+        if (receiveid !== config.corp_id) return reject(); // receiveid 不符 → 401(防串租户)
+        msgXml = msg;
+      } catch (e) {
+        api.log(`wecom 回调解密失败: ${e instanceof Error ? e.message : e}`);
+        return reject();
+      }
+      if (xmlTag(msgXml, "MsgType") !== "text") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("");
+        return true;
+      }
+      const fromUser = xmlTag(msgXml, "FromUserName");
+      const chatId = xmlTag(msgXml, "ChatId");
+      const agentId = xmlTag(msgXml, "AgentID");
+      let text = xmlTag(msgXml, "Content");
+      if (!fromUser || !text.trim()) {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("");
+        return true;
+      }
+      const raw = { FromUserName: fromUser, ChatId: chatId, AgentID: agentId };
+      if (chatId) {
+        // 群聊:不发配对码(防刷屏);仅触发词命中才 ingest(剥触发词)
+        if (!triggerWords.some((w) => !!w && text.includes(w))) {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("");
+          return true;
+        }
+        text = stripTriggers(text);
+        if (!text) {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("");
+          return true;
+        }
+        await ingest({ target: `group:${chatId}`, user: fromUser, text, raw });
+      } else {
+        const deny = await gate("wecom", fromUser);
+        if (deny) {
+          await send(`dm:${fromUser}`, deny).catch((e) => api.log(`wecom 拒绝话术发送失败: ${e instanceof Error ? e.message : e}`));
+        } else {
+          await ingest({ target: `dm:${fromUser}`, user: fromUser, text, raw });
+        }
+      }
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("");
+      return true;
+    },
+  });
+
+  api.onStop(() => {
+    token = undefined;
+    bindCache.clear();
+  });
+}

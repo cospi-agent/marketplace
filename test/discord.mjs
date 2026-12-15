@@ -1,0 +1,223 @@
+// plugins/discord.ts 测试:Gateway 握手/心跳/seq、MESSAGE_CREATE 入站过滤、陌生人 Pairing 认领、
+// interactions ed25519 验签、脱敏、onStop 生命周期。零网络(ws_factory + fetch 注入)。
+import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import { makeApi, mockFetch, res, makeReqRes, ok, finish, flush } from "./harness.mjs";
+
+const { default: setup } = await import("../plugins/discord.ts");
+
+function delay(ms) {
+  const { promise, resolve } = Promise.withResolvers();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
+const SECRET = "huntr2-beef"; // 出站脱敏探针
+const BOT_TOKEN = "disc-secret";
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const pubHex = publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex");
+const sign = (ts, rawBody) => cryptoSign(null, Buffer.from(`${ts}${rawBody}`, "utf8"), privateKey).toString("hex");
+
+// —— 注入 fetch:discord REST + daemon 认领面 ——
+const state = { identities: [], listFail: false };
+const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
+  const body = call.body ? JSON.parse(call.body) : {};
+  if (call.url.includes("/v1/admin/identity")) {
+    if (body.op === "list") {
+      if (state.listFail) throw new Error("ECONNREFUSED");
+      return res(200, { ok: true, identities: state.identities });
+    }
+    return res(200, { ok: true, code: "CODE123", expiresTs: "2026-12-16T12:00:00.000Z" });
+  }
+  return res(200, { ok: true });
+});
+
+// —— 注入 WS:记录 send/close ——
+const sockets = [];
+const ws_factory = (url) => {
+  const ws = {
+    url,
+    sent: [],
+    closeCount: 0,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    send(data) {
+      this.sent.push(JSON.parse(data));
+    },
+    close() {
+      this.closeCount++;
+      this.onclose?.();
+    },
+  };
+  sockets.push(ws);
+  return ws;
+};
+
+const { api, calls } = makeApi({ secrets: [SECRET] });
+setup(api, {
+  bot_token: BOT_TOKEN,
+  public_key: pubHex,
+  guild_ids: ["g1"],
+  bot_user_id: "999",
+  allow_users: ["u-allow"],
+  daemon_url: "http://127.0.0.1:3999",
+  daemon_token: "daemon-tok",
+  ws_factory,
+  fetch: fakeFetch,
+});
+
+const sock = sockets[0];
+ok(!!sock, "Gateway 工厂被调用,WS 已建");
+
+// 握手:HELLO(op 10)→ identify(op 2)+ 心跳定时器
+sock.onmessage({ data: JSON.stringify({ op: 10, d: { heartbeat_interval: 30 } }) });
+const identify = sock.sent[0];
+ok(identify?.op === 2 && identify.d.intents === 512 + 4096 + 32768, "①HELLO → identify intents=(1<<9)|(1<<12)|(1<<15)");
+ok(identify?.d.token === BOT_TOKEN && !!identify.d.properties, "①identify 携带裸 token + properties");
+
+function drive(frame) {
+  sock.onmessage({ data: JSON.stringify(frame) });
+}
+
+// 私聊(allow_users 直通)→ ingest dm:<channel_id>
+drive({ op: 0, s: 5, t: "MESSAGE_CREATE", d: { author: { id: "u-allow" }, channel_id: "c1", content: "hello" } });
+await delay(5);
+{
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:c1" && ing.user === "u-allow" && ing.text === "hello", "②私聊 MESSAGE_CREATE → ingest dm:<channel_id>");
+}
+
+// 陌生人私聊 → 不 ingest + 一次性认领码话术
+{
+  const before = calls.ingest.length;
+  drive({ op: 0, s: 6, t: "MESSAGE_CREATE", d: { author: { id: "u-stranger" }, channel_id: "c2", content: "hi" } });
+  await delay(5);
+  ok(calls.ingest.length === before, "陌生人私聊绝不 ingest");
+  const out = fcalls.find((c) => c.url.includes("/channels/c2/messages"));
+  const content = out ? JSON.parse(out.body).content : "";
+  ok(content.includes("认领码 CODE123") && content.includes("cospi identity bind CODE123"), "陌生人回认领码话术(含 code/bind 命令)");
+  ok(calls.submit.length === 0, "陌生人不静默映射/派单(submit 零调用)");
+}
+
+// 绑定后(person_id 非空)→ 放行 ingest
+{
+  state.identities = [{ provider: "discord", external_id: "u-bound", person_id: "p1" }];
+  drive({ op: 0, s: 7, t: "MESSAGE_CREATE", d: { author: { id: "u-bound" }, channel_id: "c3", content: "bound says" } });
+  await delay(5);
+  const ing = calls.ingest.at(-1);
+  ok(ing?.target === "dm:c3" && ing.text === "bound says", "绑定后放行 ingest");
+}
+
+// daemon 失败 → fail-closed
+{
+  state.listFail = true;
+  const before = calls.ingest.length;
+  drive({ op: 0, s: 8, t: "MESSAGE_CREATE", d: { author: { id: "u-fail" }, channel_id: "c4", content: "help" } });
+  await delay(5);
+  ok(calls.ingest.length === before, "daemon 不可达 fail-closed 不 ingest");
+  const out = fcalls.filter((c) => c.url.includes("/channels/c4/messages")).at(-1);
+  const content = out ? JSON.parse(out.body).content : "";
+  ok(content.includes("拒绝") && content.includes("fail-closed"), "daemon 失败回拒绝话术(fail-closed)");
+  state.listFail = false;
+}
+
+// 群聊:guild_ids 白名单、mention/触发词过滤、剥词
+{
+  const before = calls.ingest.length;
+  drive({ op: 0, s: 9, t: "MESSAGE_CREATE", d: { author: { id: "u1" }, channel_id: "cg", guild_id: "g1", content: "纯闲聊" } });
+  await delay(5);
+  ok(calls.ingest.length === before, "群聊无 mention/触发词不 ingest");
+
+  drive({ op: 0, s: 10, t: "MESSAGE_CREATE", d: { author: { id: "u1" }, channel_id: "cg", guild_id: "g1", content: "/cospi 干活" } });
+  await delay(5);
+  const ing1 = calls.ingest.at(-1);
+  ok(ing1?.target === "group:cg" && ing1.text === "干活", "群聊触发词命中 → ingest group:<channel_id> 且剥词");
+
+  drive({ op: 0, s: 11, t: "MESSAGE_CREATE", d: { author: { id: "u1" }, channel_id: "cg", guild_id: "g1", content: "<@999> 干活" } });
+  await delay(5);
+  const ing2 = calls.ingest.at(-1);
+  ok(ing2?.target === "group:cg" && ing2.text === "干活", "群聊 <@bot_user_id> mention → ingest 且剥 mention");
+
+  drive({ op: 0, s: 12, t: "MESSAGE_CREATE", d: { author: { id: "u1" }, channel_id: "cg2", guild_id: "g2", content: "/cospi 白名单外" } });
+  await delay(5);
+  ok(calls.ingest.at(-1) === ing2, "guild_ids 白名单外忽略不 ingest");
+
+  drive({ op: 0, s: 12, t: "MESSAGE_CREATE", d: { author: { id: "b1", bot: true }, channel_id: "cg", guild_id: "g1", content: "/cospi bot" } });
+  await delay(5);
+  ok(calls.ingest.at(-1) === ing2, "author.bot 忽略不 ingest");
+}
+
+// 心跳:op 1 携带 d=seq(seq 记事件帧的 s)
+{
+  await delay(80);
+  const hb = sock.sent.filter((f) => f.op === 1);
+  ok(hb.length >= 2 && hb.every((f) => typeof f.d === "number") && hb.at(-1).d === 12, `心跳 op 1 携带 d=seq(=12,已发 ${hb.length} 次)`);
+}
+
+// resolveSender / resolveTarget 无状态翻译
+{
+  const def = calls.channels[0];
+  ok(def.name === "discord", "③channel name=discord");
+  const s = def.resolveSender({ target: "dm:c1", user: "u-allow", text: "x", raw: { author: { id: "u-allow" } } });
+  ok(s?.provider === "discord" && s?.external_id === "u-allow", "③resolveSender: raw.author.id → provider=discord");
+  ok(JSON.stringify(def.resolveTarget("dm:5")) === JSON.stringify({ kind: "dm", id: "5" }), "③resolveTarget dm:<id>");
+  ok(JSON.stringify(def.resolveTarget("group:9")) === JSON.stringify({ kind: "group", id: "9" }), "③resolveTarget group:<id>");
+}
+
+// interactions:验签 + PING/PONG
+{
+  const ih = calls.http.find((h) => h.path === "interactions");
+  ok(ih?.method === "POST", "挂出 POST interactions 路由");
+  const rawBody = JSON.stringify({ type: 1, id: "1" });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const fireI = async (headers) => {
+    const { req, res: r, url, sent } = makeReqRes({ method: "POST", url: "/interactions", body: rawBody, headers });
+    await ih.handler(req, r, url);
+    return sent;
+  };
+  ok((await fireI({ "x-signature-timestamp": ts, "x-signature-ed25519": "00".repeat(64) })).status === 401, "①错 ed25519 签名 → 401");
+  ok((await fireI({ "x-signature-timestamp": ts })).status === 401, "①缺签名头 → 401");
+  ok((await fireI({})).status === 401, "①缺 timestamp → 401");
+  const sent = await fireI({ "x-signature-timestamp": ts, "x-signature-ed25519": sign(ts, rawBody) });
+  ok(sent.status === 200 && sent.body === '{"type":1}', "PING(type 1)→ 200 {type:1} pong");
+  // 未配 public_key 一律 401(不裸奔)
+  const bare = makeApi({ secrets: [] });
+  setup(bare.api, {
+    bot_token: BOT_TOKEN,
+    ws_factory: () => ({ sent: [], closeCount: 0, onmessage: null, onclose: null, onerror: null, send() {}, close() {} }),
+    fetch: fakeFetch,
+  });
+  const bh = bare.calls.http.find((h) => h.path === "interactions");
+  const { req, res: r, url, sent: bsent } = makeReqRes({ method: "POST", url: "/interactions", body: rawBody, headers: { "x-signature-timestamp": ts, "x-signature-ed25519": sign(ts, rawBody) } });
+  await bh.handler(req, r, url);
+  ok(bsent.status === 401, "①未配 public_key → 一律 401");
+  for (const fn of bare.calls.stops) await fn();
+}
+
+// ④ 出站脱敏零泄漏
+{
+  await calls.channels[0].send("dm:c1", `leak ${SECRET}!`);
+  const out = fcalls.filter((c) => c.url.includes("/channels/c1/messages")).at(-1);
+  ok(out.headers.authorization === `Bot ${BOT_TOKEN}`, "send 用 `Bot <token>` 鉴权头");
+  ok(JSON.parse(out.body).content === "leak [REDACTED]!", "④send 文本经 api.redact");
+  ok(!out.body.includes(SECRET), "④出站 body 不含明文密钥");
+}
+
+// ⑤ onStop:ws.close + 心跳停 + 零悬空句柄
+{
+  let threw = false;
+  try {
+    for (const fn of calls.stops) await fn();
+  } catch {
+    threw = true;
+  }
+  ok(!threw, "⑤onStop 不抛");
+  ok(sock.closeCount === 1, "⑤onStop 后 ws.close 被调");
+  const n = sock.sent.filter((f) => f.op === 1).length;
+  await delay(80);
+  ok(sock.sent.filter((f) => f.op === 1).length === n, "⑤onStop 后心跳不再触发");
+  ok(sock.sent.filter((f) => f.op === 2).length === 1 && sockets.length === 1, "⑤onStop 后无重连(句柄已清)");
+}
+
+finish();

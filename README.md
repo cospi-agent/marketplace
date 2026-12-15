@@ -32,6 +32,10 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `approval-im` | `effect` `http` `events` `trigger` | Consumes `create_approval` effects, sends cards idempotently, verifies webhook callbacks, writes decisions back |
 | `ops-alert` | `events` `effect` | Aggregates drift, budget, and failure alerts with cooldown deduplication and redacted payloads |
 | `custom-channel-bridge` | `channel` `http` | Standard thin bridge for custom enterprise IM/gateways: verified inbound webhook, outbound delivery, group isolation |
+| `telegram` | `channel` `http` | Telegram channel (webhook/long-polling): stranger pairing via claim codes, group trigger-word gating, redacted outbound |
+| `discord` | `channel` `http` | Discord channel (SDK-free gateway + signed interactions): guild allowlist, pairing, mention gating |
+| `slack` | `channel` `http` | Slack channel (signed Events API): app_mention/trigger-word gating, pairing, redacted outbound |
+| `wecom` | `channel` `http` | WeCom channel (encrypted callbacks + signature checks): dm/group isolation, token caching, redacted outbound |
 
 ## Usage
 
