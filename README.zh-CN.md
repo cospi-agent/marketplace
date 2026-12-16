@@ -55,7 +55,7 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 ## 验证状态
 
 - 多机插件（`node-sync`、`agent-mesh`）与 `only_on` 防脑裂门：**真实两进程 E2E 已实测**（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`）——86 断言全绿，记录见 [`docs/multi-node.md`](docs/multi-node.md)；物理两机待补。
-- 渠道插件：**目前仅 mock 验证**，真实平台验收（测试 bot 凭据）待跑——验收器与 runbook 随 `docs/e2e-channels.md` 落地。
+- `telegram` / `slack` / `wecom`：**仅 mock 验证 + 回环自证**（`tools/e2e-channels.mjs --selftest` 95 断言全绿），**真实平台验收待凭据**——runbook 见 [`docs/e2e-channels.md`](docs/e2e-channels.md)，凭据就绪后 `--live` 一键执行。其余渠道：仅 mock 验证。
 
 ## 使用（用户）
 

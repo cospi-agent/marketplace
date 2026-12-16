@@ -55,7 +55,7 @@ tools/validate.mjs        Index & integrity validator (CI required)
 ## Verification Status
 
 - Multi-node plugins (`node-sync`, `agent-mesh`) and `only_on` anti-split-brain gating: **real two-process E2E verified** (independent state dirs, local bare git remote, loopback TCP + real SSE, real `PluginHost`) — 86 assertions, recorded in [`docs/multi-node.md`](docs/multi-node.md); physical two-machine run pending.
-- Channel plugins: **mock-verified only** so far; real-platform acceptance (live bot tokens) pending — runner & runbook land with `docs/e2e-channels.md`.
+- `telegram` / `slack` / `wecom`: **mock-verified + loopback self-proved** (`tools/e2e-channels.mjs --selftest`, 95 assertions green); **real-platform acceptance pending live credentials** — runbook in [`docs/e2e-channels.md`](docs/e2e-channels.md), one-shot `--live` run once tokens are available. Other channels: mock-verified only.
 
 ## Usage
 
