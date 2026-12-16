@@ -47,6 +47,7 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `node-sync` | `cron` `sync` `submit` `events` `knowledge` | Multi-node sync & tool distribution: conflict-safe git branches (never overwrite), read-only team overlays with hash guards, per-node JSONL fact shards via `api.sync` |
 | `agent-mesh-hub` | `http` `effect` `exec` `trigger` `events` `submit` | Master–slave hub (same file as `agent-mesh-node`): signed SSE envelope downlink, tag-routed `remote_exec`, durable dispatch queue, reverse escalation |
 | `agent-mesh-node` | `submit` `effect` `events` `cron` | Master–slave node: NAT-friendly outbound streaming with backlog catch-up, hop-limit/person checks fail-closed, idempotent local tickets, redacted async reports |
+| `wechat` | `channel` `http` | WeChat messaging (official OA conversations): signed+encrypted callbacks, replay dedup, pairing via claim codes, passive/48h-window custom sends, fully redacted |
 
 ## Usage
 

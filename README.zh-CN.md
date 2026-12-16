@@ -47,6 +47,7 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `node-sync` | `cron` `sync` `submit` `events` `knowledge` | 多机同步与公共工具分发：Git 分支防冲突（绝不静默覆盖）、团队只读 Overlay（哈希保护本地改动）、按节点分片 JSONL 事实经 `api.sync` 幂等导入 |
 | `agent-mesh-hub` | `http` `effect` `exec` `trigger` `events` `submit` | 主从协同 Hub（与 `agent-mesh-node` 同文件双登记档）：验签 SSE 信封下行、按标签路由 `remote_exec`、委派持久化队列离线补拉、反向求助转人工 |
 | `agent-mesh-node` | `submit` `effect` `events` `cron` | 主从协同 Node：NAT 友好主动出站 + 积压补拉，hop/person 越权 fail-closed，本地幂等建票，脱敏异步回推报告 |
+| `wechat` | `channel` `http` | 微信消息渠道（公众号/服务号会话）：回调验签解密、MsgId 去重、claim_code 配对认领、被动回复/客服消息双模式、全链脱敏 |
 
 ## 使用（用户）
 

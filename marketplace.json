@@ -208,6 +208,15 @@
       "permissions": ["submit", "effect", "events", "cron"],
       "file": "plugins/agent-mesh.ts",
       "sha256": "5c286b9b1254d5032aad6e29bc5bde99bd3d7ffc3a2819fb0e7d6d0baecfcd7e"
+    },
+    {
+      "name": "wechat",
+      "version": "1.0.0",
+      "description": "微信消息渠道(微信公众平台订阅号/服务号会话):回调 msg_signature 验签 + AES 解密(appid 尾校验),MsgId 去重 ingest dm:<openid>,subscribe 事件认领/欢迎,被动回复(5s 加密 XML)/客服消息(48h 窗口,45015 明确抛错)双出站模式,陌生人 claim_code 配对认领,全链脱敏。配置:{app_id, secret, token, encoding_aes_key, reply_mode?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/wechat.ts",
+      "sha256": "b5177eabce194a17e3b4c3fd531ace7bc16cadd19ef2782e2657431745179bce"
     }
   ]
 }
