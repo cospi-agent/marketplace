@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// marketplace.json 校验门:结构/命名/权限/来源/完整性(sha256)。
+// marketplace.json 校验门:结构/命名/权限/来源/完整性(sha256)/元数据(category、verified)/README 对账。
 //   node tools/validate.mjs              静态检查(file 条目算 sha 比对;entry 条目只查 URL 形)
 //   node tools/validate.mjs --fetch      连 entry 远端一起拉取校验(CI 用)
 //   node tools/validate.mjs --sha <文件>  打印文件 sha256(上架填条目用)
@@ -15,10 +15,13 @@ const shaIdx = args.indexOf("--sha");
 // 与 cospi 仓库 packages/plugin/src/manager.ts 的 NAME_RE 保持一致
 const NAME_RE = /^(@[a-z0-9][a-z0-9._-]{0,31}\/)?[a-z0-9][a-z0-9._-]{0,31}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
-// 可选元数据(主仓 loader 忽略,市场侧审计/检索用;目录式插件=plugins/<name>/index.ts + README.md + test.mjs)
-const CATEGORIES = new Set(["automation", "channels", "knowledge", "devtools", "runners"]);
+// 元数据(主仓 loader 忽略=可选扩展不破坏安装器;市场侧硬门:category/verified 必填合法枚举)。
+// 两类形态兼容校验(不做迁移):目录式=plugins/<name>/index.ts + README.md + test.mjs;平铺式=plugins/<name>.ts + test/<name>.mjs。
+const CATEGORIES = new Set(["channels", "automation", "devtools", "knowledge", "runners", "productivity"]);
+const VERIFIED = new Set(["live", "loopback", "mock"]);
 const CAPS = new Set(["ephemeral", "deployed"]);
 const DIR_LAYOUT_RE = /^plugins\/[^/]+\/index\.ts$/;
+const FLAT_LAYOUT_RE = /^plugins\/[^/]+\.ts$/;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
@@ -59,11 +62,8 @@ for (const p of plugins) {
   ok(typeof p.description === "string" && p.description.length > 0, `${tag}: 有 description`, true);
   ok(Array.isArray(p.permissions) && p.permissions.length > 0, `${tag}: permissions 非空(授予清单,装载时硬闸执法)`, true);
   ok(typeof p.author === "string" && p.author.length > 0, `${tag}: 有 author`, true);
-  ok(
-    p.category === undefined || (typeof p.category === "string" && CATEGORIES.has(p.category)),
-    `${tag}: category 合法(可选:${[...CATEGORIES].join("/")})`,
-    true
-  );
+  ok(typeof p.category === "string" && CATEGORIES.has(p.category), `${tag}: category 必填且合法(${[...CATEGORIES].join("/")})`);
+  ok(typeof p.verified === "string" && VERIFIED.has(p.verified), `${tag}: verified 必填且合法(live/loopback/mock)`);
   ok(
     p.capabilities === undefined ||
       (Array.isArray(p.capabilities) && p.capabilities.length > 0 && p.capabilities.every((c) => CAPS.has(c))),
@@ -104,6 +104,9 @@ for (const p of plugins) {
     if (DIR_LAYOUT_RE.test(p.file)) {
       ok(existsSync(join(root, p.file.replace(/index\.ts$/, "README.md"))), `${tag}: 目录式插件带 README.md(配置/env:/权限/安全边界)`);
       ok(existsSync(join(root, p.file.replace(/index\.ts$/, "test.mjs"))), `${tag}: 目录式插件带 test.mjs(零网络,plugins/<name>/test.mjs)`);
+    } else if (FLAT_LAYOUT_RE.test(p.file)) {
+      const stem = p.file.slice("plugins/".length, -".ts".length);
+      ok(existsSync(join(root, "test", `${stem}.mjs`)), `${tag}: 平铺式插件带 test/${stem}.mjs(零网络测试)`);
     }
     let bytes;
     try {
@@ -117,6 +120,34 @@ for (const p of plugins) {
     }
   }
 }
+
+// ── README 插件目录表与索引一致性对账(条目数/名称集合/category+verified 列)──────────
+const readmeAudit = (relPath, headingRe) => {
+  const lines = readFileSync(join(root, relPath), "utf8").split("\n");
+  const start = lines.findIndex((l) => headingRe.test(l));
+  ok(start >= 0, `${relPath}: 有插件目录段`);
+  if (start < 0) return;
+  const rows = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^## /.test(lines[i])) break;
+    const m = /^\| `([^`]+)` \| `([^`]+)` \| [^|]* \| `([^`]+)` \|/.exec(lines[i]);
+    if (m) rows.push({ name: m[1], category: m[2], verified: m[3] });
+  }
+  ok(rows.length === plugins.length, `${relPath}: 表格条目数与索引一致(${plugins.length})`);
+  const seen = new Set();
+  for (const r of rows) {
+    const p = names.has(r.name) && plugins.find((q) => q.name === r.name);
+    ok(p !== false && p !== undefined, `${relPath}: 表格行 ${r.name} 在索引中`);
+    ok(!seen.has(r.name), `${relPath}: 表格行 ${r.name} 不重复`);
+    seen.add(r.name);
+    if (!p) continue;
+    ok(r.category === p.category, `${relPath}: ${r.name} 表格 category 与索引一致(${p.category})`);
+    ok(r.verified === p.verified, `${relPath}: ${r.name} 表格 verified 与索引一致(${p.verified})`);
+  }
+  for (const p of plugins) ok(seen.has(p.name), `${relPath}: 索引条目 ${p.name} 在表格中`);
+};
+readmeAudit("README.md", /^## Catalog\s*$/);
+readmeAudit("README.zh-CN.md", /^## 收录插件\s*$/);
 
 console.log(fails ? `\n${fails} 项不过,拒绝上架` : "\nmarketplace.json 校验通过");
 process.exit(fails ? 1 : 0);
