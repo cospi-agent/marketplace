@@ -142,6 +142,49 @@ async function fire(payload, { ts, sig } = {}) {
   ok(calls.ingest.at(-1) === ing2, "bot_id 存在忽略不 ingest");
 }
 
+// —— 消息级去重(markSeen):同投递字节级重放 → 零重复 ingest、应答语义不变 ——
+{
+  const before = calls.ingest.length;
+  const payload = { type: "event_callback", event_id: "Ev-DEDUP-1", event: { type: "message", user: "U-ALLOW", channel: "D9", channel_type: "im", text: "重放探针" } };
+  const t = String(Math.floor(Date.now() / 1000));
+  const sig = signSlack(t, JSON.stringify(payload));
+  const sent1 = await fire(payload, { ts: t, sig });
+  ok(sent1.status === 200 && sent1.body === "{}" && calls.ingest.length === before + 1, "带 event_id 投递正常 200 {} 且 ingest");
+  ok(calls.ingest.at(-1)?.raw?.event_id === "Ev-DEDUP-1", "去重键 event_id 透传进 raw.event_id");
+  const sent2 = await fire(payload, { ts: t, sig });
+  ok(sent2.status === 200 && sent2.body === "{}", "同投递字节级重放仍 200 {}(应答语义不变)");
+  ok(calls.ingest.length === before + 1, "同投递字节级重放零重复 ingest");
+}
+
+// 去重键退化:event_id 缺失 → event_ts+ts 兜底(同样透传 raw.event_id)
+{
+  const before = calls.ingest.length;
+  const payload = {
+    type: "event_callback",
+    event: { type: "message", user: "U-ALLOW", channel: "D10", channel_type: "im", text: "退化键探针", event_ts: "1700000000.000100", ts: "1700000000.000200" },
+  };
+  const t = String(Math.floor(Date.now() / 1000));
+  const sig = signSlack(t, JSON.stringify(payload));
+  await fire(payload, { ts: t, sig });
+  ok(calls.ingest.length === before + 1 && calls.ingest.at(-1)?.raw?.event_id === "1700000000.000100+1700000000.000200", "event_id 缺失退化 event_ts+ts 并透传 raw.event_id");
+  const sent = await fire(payload, { ts: t, sig });
+  ok(sent.status === 200, "退化键重放仍 200(应答语义不变)");
+  ok(calls.ingest.length === before + 1, "退化键重放同样零重复 ingest");
+}
+
+// seen 表 Map ≤512 淘汰最早:最早键逐出后重放视为新投递,最新键仍去重(上限契约)
+{
+  const before = calls.ingest.length;
+  for (let i = 0; i < 513; i++) {
+    await fire({ type: "event_callback", event_id: `Ev-BATCH-${i}`, event: { type: "message", user: "U-ALLOW", channel: "D-B", channel_type: "im", text: `批量-${i}` } });
+  }
+  ok(calls.ingest.length === before + 513, "513 条不同键投递全部 ingest(键互不相同)");
+  await fire({ type: "event_callback", event_id: "Ev-BATCH-0", event: { type: "message", user: "U-ALLOW", channel: "D-B", channel_type: "im", text: "批量-0" } });
+  ok(calls.ingest.length === before + 514, "淘汰最早键后重放视为新投递(seen 表 ≤512 淘汰最早)");
+  await fire({ type: "event_callback", event_id: "Ev-BATCH-512", event: { type: "message", user: "U-ALLOW", channel: "D-B", channel_type: "im", text: "批量-512" } });
+  ok(calls.ingest.length === before + 514, "最新键重放仍零重复 ingest(淘汰不破上限且不误伤新键)");
+}
+
 // ③ resolveSender / resolveTarget 无状态翻译
 {
   const def = calls.channels[0];

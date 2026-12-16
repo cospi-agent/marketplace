@@ -33,6 +33,8 @@ interface SlackEvent {
   text?: unknown;
   bot_id?: unknown;
   subtype?: unknown;
+  ts?: unknown;
+  event_ts?: unknown;
 }
 
 type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): AsyncIterator<Buffer | string> };
@@ -60,6 +62,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   fail-closed 拒绝。群聊不发配对码(防刷屏),仅 subtype=="app_mention" 或触发词命中才 ingest
  *   (剥触发词);bot_id 存在(机器人自己/他机器人)一律忽略。
  * - 出站文本一律 api.redact 后再进网络 body;网络面可注入(cfg.fetch),出站超时 AbortSignal.timeout。
+ * - 消息级去重(markSeen 幂等):去重键取稳定唯一者——event_id,缺失退化 event_ts+ts(至少其一存在);
+ *   键透传进 raw.event_id。seen 表 Map ≤512(淘汰最早);已见过的键重放 → 正常 200 {} 应答但零重复 ingest。
  * - 绑定缓存 Map ≤512(超出淘汰最早项);onStop 清缓存并停后续入站,零悬空句柄。
  */
 export default function setup(api: PluginApi, config: SlackConfig): void {
@@ -183,10 +187,19 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
     return out.replace(/\s+/g, " ").trim();
   }
 
+  // —— 消息级去重(markSeen):键=event_id(稳定唯一),缺失退化 event_ts+ts;Map ≤512 淘汰最早 ——
+  const seenIds = new Map<string, number>();
+  function markSeen(key: string): boolean {
+    if (seenIds.has(key)) return false;
+    seenIds.set(key, Date.now());
+    if (seenIds.size > 512) seenIds.delete(seenIds.keys().next().value as string);
+    return true;
+  }
+
   let stopped = false;
 
   // —— 入站(event_callback.message)——
-  async function onEvent(event: SlackEvent): Promise<void> {
+  async function onEvent(event: SlackEvent, eventId: string): Promise<void> {
     if (stopped) return;
     if (event.type !== "message") return;
     if (event.bot_id !== undefined && event.bot_id !== null) return; // 机器人消息忽略
@@ -197,7 +210,7 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
     if (!text.trim()) return;
     const externalId = String(userRaw);
     const channel = String(channelRaw);
-    const raw = { user: userRaw, channel: channelRaw, channel_type: event.channel_type, subtype: event.subtype };
+    const raw = { event_id: eventId, user: userRaw, channel: channelRaw, channel_type: event.channel_type, subtype: event.subtype };
     if (event.channel_type === "im") {
       const deny = await gate("slack", externalId);
       if (deny) {
@@ -232,9 +245,9 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
         res.end(JSON.stringify({ error: "invalid signature" }));
         return true;
       }
-      let body: { type?: string; challenge?: unknown; event?: SlackEvent };
+      let body: { type?: string; challenge?: unknown; event_id?: unknown; event?: SlackEvent };
       try {
-        body = JSON.parse(rawBody) as { type?: string; challenge?: unknown; event?: SlackEvent };
+        body = JSON.parse(rawBody) as { type?: string; challenge?: unknown; event_id?: unknown; event?: SlackEvent };
       } catch {
         res.writeHead(400, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "invalid JSON body" }));
@@ -246,7 +259,15 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
         return true;
       }
       if (body.type === "event_callback" && body.event) {
-        await onEvent(body.event).catch((e) => api.log(`slack event: ${e instanceof Error ? e.message : e}`));
+        // 去重键=event_id,缺失退化 event_ts+ts;键透传 raw.event_id。已见键重放:200 {} 照回、零重复 ingest
+        const ev = body.event;
+        const a = ev.event_ts === undefined || ev.event_ts === null || ev.event_ts === "" ? "" : String(ev.event_ts);
+        const b = ev.ts === undefined || ev.ts === null || ev.ts === "" ? "" : String(ev.ts);
+        const fallback = a || b ? `${a}+${b}` : "";
+        const key = body.event_id === undefined || body.event_id === null || body.event_id === "" ? fallback : String(body.event_id);
+        if (!key || markSeen(key)) {
+          await onEvent(body.event, key).catch((e) => api.log(`slack event: ${e instanceof Error ? e.message : e}`));
+        }
       }
       res.writeHead(200, { "content-type": "application/json" });
       res.end("{}");
@@ -256,6 +277,7 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
 
   api.onStop(() => {
     stopped = true;
+    seenIds.clear();
     bindCache.clear();
   });
 }

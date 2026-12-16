@@ -81,7 +81,7 @@
       "author": "cospi",
       "permissions": ["channel", "http"],
       "file": "plugins/telegram.ts",
-      "sha256": "73b581e114746de8e94a51aaff0c5a3809d492a846c0da2767173dfeb5929f8d"
+      "sha256": "1e89b21f6792dcdc5affc6120feccf722646a4bd5d8f682e4ba81dff9ded5cf1"
     },
     {
       "name": "discord",
@@ -99,7 +99,7 @@
       "author": "cospi",
       "permissions": ["channel", "http"],
       "file": "plugins/slack.ts",
-      "sha256": "8e0c08d48df072aed65acfdb956074a0cec7c952ed546be219ed88c772f27be4"
+      "sha256": "55b00935056dd650f1cfb649defd582b6a9461e30e4c323f903dfae206d6f9b8"
     },
     {
       "name": "wecom",
@@ -108,7 +108,7 @@
       "author": "cospi",
       "permissions": ["channel", "http"],
       "file": "plugins/wecom.ts",
-      "sha256": "8746d87a00bed721ced0a6af537f26ea8181048e66b8dae67f7249b533c6b254"
+      "sha256": "0c711d2bba105f2f5d7f6688f7e71ca1c0d658a8389771df72ec5b1a4b908e0a"
     },
     {
       "name": "matrix",

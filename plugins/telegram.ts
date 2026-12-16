@@ -44,6 +44,7 @@ interface TgEntity {
 }
 
 interface TgMessage {
+  message_id?: number | string;
   from?: TgUser;
   chat?: TgChat;
   text?: string;
@@ -79,6 +80,9 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * - 验签:webhook 必须带 X-Telegram-Bot-Api-Secret-Token === webhook_secret;未配 secret 一律 401。
  * - 出站文本一律 api.redact 后再进网络 body;网络面可注入(cfg.fetch 缺省 globalThis.fetch),
  *   全部出站超时 AbortSignal.timeout。
+ * - 消息级去重(markSeen 幂等,webhook 与 polling 共用):去重键取稳定唯一者——update_id(全局唯一、
+ *   平台重投不变),缺失退化 message.message_id(仅会话内唯一,兜底);键透传进 raw.update_id。
+ *   seen 表 Map ≤512(淘汰最早);已见过的键重放 → 正常 200 应答但零重复 ingest(幂等在 ingest 前拦)。
  * - 生命周期:长轮询循环 + 退避定时器全部在 api.onStop 内 abort 并 await 退出,零悬空句柄;
  *   绑定缓存 Map ≤512(超出淘汰最早项)。
  */
@@ -208,9 +212,21 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
     return out.replace(/\s+/g, " ").trim();
   }
 
+  // —— 消息级去重(markSeen):键=update_id(稳定唯一),缺失退化 message.message_id;Map ≤512 淘汰最早 ——
+  const seenIds = new Map<string, number>();
+  function markSeen(key: string): boolean {
+    if (seenIds.has(key)) return false;
+    seenIds.set(key, Date.now());
+    if (seenIds.size > 512) seenIds.delete(seenIds.keys().next().value as string);
+    return true;
+  }
+
   // —— 入站处理(webhook 与 polling 共用)——
   async function dispatch(update: TgUpdate): Promise<void> {
     const m = update?.message;
+    // 去重键透传 raw.update_id;已见过的键重放:应答语义不变、零重复 ingest(幂等在 ingest 前拦)
+    const keyVal = update?.update_id ?? m?.message_id;
+    if (keyVal !== undefined && keyVal !== null && !markSeen(String(keyVal))) return;
     const fromId = m?.from?.id;
     const chatId = m?.chat?.id;
     if (fromId === undefined || fromId === null || chatId === undefined || chatId === null) return;
@@ -241,7 +257,7 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
       target,
       user: externalId,
       text,
-      raw: { from: { id: fromId }, chat: { id: chatId, type: m.chat?.type } },
+      raw: { update_id: keyVal, from: { id: fromId }, chat: { id: chatId, type: m.chat?.type } },
     });
   }
 
@@ -328,6 +344,7 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
     await pollDone?.catch(() => undefined);
     pollAbort = undefined;
     pollDone = undefined;
+    seenIds.clear();
     bindCache.clear();
   });
 }

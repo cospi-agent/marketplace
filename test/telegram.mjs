@@ -157,6 +157,42 @@ state.identities = [{ provider: "telegram", external_id: "100", person_id: "p100
   ok(claimMsg.length === 1, "群聊不发配对码(防刷屏,认领码话术仍只有一条)");
 }
 
+// —— 消息级去重(markSeen):同投递字节级重放 → 零重复 ingest、应答语义不变 ——
+{
+  const before = calls.ingest.length;
+  const upd = { update_id: 9001, message: { message_id: 77, from: { id: 200 }, chat: { id: 200, type: "private" }, text: "重放探针" } };
+  const sent1 = await fire(upd, "hook-sec");
+  ok(sent1.status === 200 && sent1.body === "{}" && calls.ingest.length === before + 1, "带 update_id 投递正常 200 {} 且 ingest");
+  ok(calls.ingest.at(-1)?.raw?.update_id === 9001, "去重键 update_id 透传进 raw.update_id");
+  const sent2 = await fire(upd, "hook-sec");
+  ok(sent2.status === 200 && sent2.body === "{}", "同投递字节级重放仍 200 {}(应答语义不变)");
+  ok(calls.ingest.length === before + 1, "同投递字节级重放零重复 ingest");
+}
+
+// 去重键退化:update_id 缺失 → message.message_id 兜底(同样透传 raw.update_id)
+{
+  const before = calls.ingest.length;
+  const upd = { message: { message_id: 4242, from: { id: 200 }, chat: { id: 200, type: "private" }, text: "退化键探针" } };
+  await fire(upd, "hook-sec");
+  ok(calls.ingest.length === before + 1 && calls.ingest.at(-1)?.raw?.update_id === 4242, "update_id 缺失退化 message.message_id 兜底并透传 raw.update_id");
+  const sent = await fire(upd, "hook-sec");
+  ok(sent.status === 200, "退化键重放仍 200(应答语义不变)");
+  ok(calls.ingest.length === before + 1, "退化键重放同样零重复 ingest");
+}
+
+// seen 表 Map ≤512 淘汰最早:最早键逐出后重放视为新投递,最新键仍去重(上限契约)
+{
+  const before = calls.ingest.length;
+  for (let i = 0; i < 513; i++) {
+    await fire({ update_id: 20000 + i, message: { from: { id: 200 }, chat: { id: 200, type: "private" }, text: `批量-${i}` } }, "hook-sec");
+  }
+  ok(calls.ingest.length === before + 513, "513 条不同键投递全部 ingest(键互不相同)");
+  await fire({ update_id: 20000, message: { from: { id: 200 }, chat: { id: 200, type: "private" }, text: "批量-0" } }, "hook-sec");
+  ok(calls.ingest.length === before + 514, "淘汰最早键后重放视为新投递(seen 表 ≤512 淘汰最早)");
+  await fire({ update_id: 20512, message: { from: { id: 200 }, chat: { id: 200, type: "private" }, text: "批量-512" } }, "hook-sec");
+  ok(calls.ingest.length === before + 514, "最新键重放仍零重复 ingest(淘汰不破上限且不误伤新键)");
+}
+
 // ④ 出站脱敏零泄漏
 {
   await calls.channels[0].send("dm:5", `password is ${SECRET}!`);

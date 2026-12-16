@@ -29,6 +29,7 @@ const msgXml = (from, content, opts = {}) =>
   `<CreateTime>1348831860</CreateTime><MsgType><![CDATA[${opts.msgType ?? "text"}]]></MsgType>` +
   `<Content><![CDATA[${content}]]></Content>` +
   (opts.chatId ? `<ChatId><![CDATA[${opts.chatId}]]></ChatId>` : "") +
+  (opts.msgId ? `<MsgId>${opts.msgId}</MsgId>` : "") +
   `<AgentID>1000002</AgentID></xml>`;
 
 // —— 注入 fetch:企业微信 API + daemon 认领面 ——
@@ -67,9 +68,9 @@ const getH = calls.http.find((h) => h.method === "GET" && h.path === "callback")
 const postH = calls.http.find((h) => h.method === "POST" && h.path === "callback");
 ok(!!getH && !!postH, "挂出 GET/POST callback 路由");
 
-async function firePost(xml, { receiveid = CORP_ID, sigOverride } = {}) {
-  const enc = encryptMsg(xml, receiveid);
-  const ts = String(Math.floor(Date.now() / 1000));
+async function firePost(xml, { receiveid = CORP_ID, sigOverride, enc: fixedEnc, ts: fixedTs } = {}) {
+  const enc = fixedEnc ?? encryptMsg(xml, receiveid);
+  const ts = fixedTs ?? String(Math.floor(Date.now() / 1000));
   const nonce = "n0nce";
   const { req, res: r, url, sent } = makeReqRes({
     method: "POST",
@@ -163,6 +164,56 @@ ok(calls.ingest.length === 0, "①验签/校验失败不 ingest");
 
   const claimMsgs = fcalls.filter((c) => c.url.includes("message/send") && c.body?.includes("认领码"));
   ok(claimMsgs.length === 1, "群聊不发配对码(认领码话术只有一条)");
+}
+
+// —— 消息级去重(markSeen):同投递字节级重放 → 零重复 ingest、应答语义不变 ——
+{
+  const before = calls.ingest.length;
+  const xml = msgXml("zhangsan", "重放探针", { msgId: "MSG-DEDUP-1" });
+  const enc = encryptMsg(xml, CORP_ID);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sent1 = await firePost(xml, { enc, ts });
+  ok(sent1.status === 200 && sent1.body === "" && calls.ingest.length === before + 1, "带 MsgId 投递正常 200 空 body 且 ingest");
+  ok(calls.ingest.at(-1)?.raw?.MsgId === "MSG-DEDUP-1", "去重键 MsgId 透传进 raw.MsgId");
+  const sent2 = await firePost(xml, { enc, ts });
+  ok(sent2.status === 200 && sent2.body === "", "同投递字节级重放(同密文同签名)仍 200 空 body(应答语义不变)");
+  ok(calls.ingest.length === before + 1, "同投递字节级重放零重复 ingest");
+}
+
+// 去重只认键:同文不同 MsgId 各自 ingest(不按内容误伤)
+{
+  const before = calls.ingest.length;
+  await firePost(msgXml("zhangsan", "同文消息", { msgId: "MSG-DEDUP-2A" }));
+  await firePost(msgXml("zhangsan", "同文消息", { msgId: "MSG-DEDUP-2B" }));
+  ok(calls.ingest.length === before + 2, "同文不同 MsgId 各自 ingest(去重只认键,不按内容误伤)");
+}
+
+// 事件消息(无 MsgId)去重键退化事件键 Event+EventKey+FromUserName+CreateTime:重放应答语义不变
+{
+  const xml =
+    `<xml><ToUserName><![CDATA[${CORP_ID}]]></ToUserName><FromUserName><![CDATA[zhangsan]]></FromUserName>` +
+    `<CreateTime>1348831860</CreateTime><MsgType><![CDATA[event]]></MsgType>` +
+    `<Event><![CDATA[enter_agent]]></Event><EventKey><![CDATA[KEY-9001]]></EventKey></xml>`;
+  const enc = encryptMsg(xml, CORP_ID);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const before = calls.ingest.length;
+  const sent1 = await firePost(xml, { enc, ts });
+  const sent2 = await firePost(xml, { enc, ts });
+  ok(sent1.status === 200 && sent2.status === 200 && sent2.body === "", "事件消息(无 MsgId)重放仍 200 空 body(应答语义不变)");
+  ok(calls.ingest.length === before, "事件消息零 ingest(事件键去重,行为不变)");
+}
+
+// seen 表 Map ≤512 淘汰最早:最早键逐出后重放视为新投递,最新键仍去重(上限契约)
+{
+  const before = calls.ingest.length;
+  for (let i = 0; i < 513; i++) {
+    await firePost(msgXml("zhangsan", `批量-${i}`, { msgId: `MSG-B-${i}` }));
+  }
+  ok(calls.ingest.length === before + 513, "513 条不同键投递全部 ingest(键互不相同)");
+  await firePost(msgXml("zhangsan", "批量-0", { msgId: "MSG-B-0" }));
+  ok(calls.ingest.length === before + 514, "淘汰最早键后重放视为新投递(seen 表 ≤512 淘汰最早)");
+  await firePost(msgXml("zhangsan", "批量-512", { msgId: "MSG-B-512" }));
+  ok(calls.ingest.length === before + 514, "最新键重放仍零重复 ingest(淘汰不破上限且不误伤新键)");
 }
 
 // ③ resolveSender / resolveTarget 无状态翻译

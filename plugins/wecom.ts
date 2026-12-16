@@ -62,6 +62,9 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   fail-closed 拒绝。群聊不发配对码(防刷屏)。
  * - 出站:access_token 按 expires_in 缓存、提前 5min 重取(qqbot 风格);dm → /cgi-bin/message/send,
  *   group → /cgi-bin/appchat/send;文本一律 api.redact 后再进网络 body;出站超时 AbortSignal.timeout。
+ * - 消息级去重(markSeen 幂等):去重键取稳定唯一者——MsgId;事件消息(无 MsgId)退化事件键
+ *   Event+EventKey+FromUserName+CreateTime;键透传进 raw.MsgId。seen 表 Map ≤512(淘汰最早);
+ *   已见过的键重放 → 正常 200 空 body 应答但零重复 ingest(幂等在 ingest 前拦,验签解密之后)。
  * - 绑定缓存 Map ≤512(超出淘汰最早项);onStop 清缓存,零悬空句柄。
  */
 export default function setup(api: PluginApi, config: WecomConfig): void {
@@ -236,6 +239,15 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
     return out.replace(/\s+/g, " ").trim();
   }
 
+  // —— 消息级去重(markSeen):键=MsgId,事件消息无 MsgId 退化事件键;Map ≤512 淘汰最早 ——
+  const seenIds = new Map<string, number>();
+  function markSeen(key: string): boolean {
+    if (seenIds.has(key)) return false;
+    seenIds.set(key, Date.now());
+    if (seenIds.size > 512) seenIds.delete(seenIds.keys().next().value as string);
+    return true;
+  }
+
   // —— 入站回调(GET=URL 验证,POST=密文消息)——
   api.http({
     method: "GET",
@@ -294,6 +306,18 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
         api.log(`wecom 回调解密失败: ${e instanceof Error ? e.message : e}`);
         return reject();
       }
+      // 去重键=MsgId,事件消息(无 MsgId)退化事件键 Event+EventKey+FromUserName+CreateTime;
+      // 已见键重放:200 空 body 照回、零重复 ingest(幂等在 ingest 前拦)
+      const msgId = xmlTag(msgXml, "MsgId");
+      let dedupKey = msgId;
+      if (!dedupKey && xmlTag(msgXml, "MsgType") === "event") {
+        dedupKey = `${xmlTag(msgXml, "Event")}+${xmlTag(msgXml, "EventKey")}+${xmlTag(msgXml, "FromUserName")}+${xmlTag(msgXml, "CreateTime")}`;
+      }
+      if (dedupKey && !markSeen(dedupKey)) {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("");
+        return true;
+      }
       if (xmlTag(msgXml, "MsgType") !== "text") {
         res.writeHead(200, { "content-type": "text/plain" });
         res.end("");
@@ -308,7 +332,7 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
         res.end("");
         return true;
       }
-      const raw = { FromUserName: fromUser, ChatId: chatId, AgentID: agentId };
+      const raw = { MsgId: dedupKey, FromUserName: fromUser, ChatId: chatId, AgentID: agentId };
       if (chatId) {
         // 群聊:不发配对码(防刷屏);仅触发词命中才 ingest(剥触发词)
         if (!triggerWords.some((w) => !!w && text.includes(w))) {
@@ -339,6 +363,7 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
 
   api.onStop(() => {
     token = undefined;
+    seenIds.clear();
     bindCache.clear();
   });
 }
