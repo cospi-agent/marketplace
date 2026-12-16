@@ -198,7 +198,7 @@
       "author": "cospi",
       "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
       "file": "plugins/agent-mesh.ts",
-      "sha256": "5c286b9b1254d5032aad6e29bc5bde99bd3d7ffc3a2819fb0e7d6d0baecfcd7e"
+      "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
     {
       "name": "agent-mesh-node",
@@ -207,7 +207,7 @@
       "author": "cospi",
       "permissions": ["submit", "effect", "events", "cron"],
       "file": "plugins/agent-mesh.ts",
-      "sha256": "5c286b9b1254d5032aad6e29bc5bde99bd3d7ffc3a2819fb0e7d6d0baecfcd7e"
+      "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
     {
       "name": "wechat",
@@ -366,6 +366,27 @@
       "permissions": ["events", "effect", "submit", "http"],
       "file": "plugins/git-sync/index.ts",
       "sha256": "c6608c48c25b73cc9ac2303825ce8c12767ba94c55fa4a7ca5736605cdca2fdc"
+    },
+    {
+      "name": "local-runner",
+      "version": "1.0.0",
+      "description": "本机零部署 L2 Runner(cospi#64 全档 ephemeral+deployed):受限 Node 子进程/容器(auto,--network=none+只读挂载)双模,deployed 函数持久化幂等 deploy/新子进程 invoke;安全硬闸 fail-closed(明文密钥拒零回显、allowHosts 白名单宿主代办、代码 UTF-8 字节上限、超时 SIGTERM→SIGKILL 兜底),凭据零注入子进程;本机可信/半可信脚本用,不受信代码走 L1 quicksand。配置:{mode?, functions_dir?, timeout_s?, container_image?, fetch?}",
+      "author": "cospi",
+      "category": "runners",
+      "capabilities": ["ephemeral", "deployed"],
+      "permissions": ["exec"],
+      "file": "plugins/local-runner/index.ts",
+      "sha256": "a9fd4af3e9968e636354771dee7fced5467fa188a25a932ae2de5d035bb709ef"
+    },
+    {
+      "name": "fn-distill",
+      "version": "1.0.0",
+      "description": "高频流程提炼 functions/ 固化函数草稿交人工审批:扫 <stateDir>/archive/ 聚类重复确定性操作(标题/脚本信号+证据指纹),产 functions/<name>/{index.js,function.json} 草稿(过主仓 loadFunction 安全硬闸 issues=0),绝不自动 deploy、已有函数不覆盖、明文密钥/内网地址 fail-closed,窗口幂等,回执链回推审核清单。配置:{functions_dir?, min_occurrences?, window_days?, interval_s?, max_drafts?, channel?, target?, notify?, alias?}",
+      "author": "cospi",
+      "category": "automation",
+      "permissions": ["cron", "submit"],
+      "file": "plugins/fn-distill/index.ts",
+      "sha256": "c4f295164c05cab45a228f9fe29e9a91480b64aec063f69af3d3fa624f9f5f38"
     }
   ]
 }

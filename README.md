@@ -63,6 +63,8 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `rss-watch` | `cron` `trigger` `submit` | RSS/Atom/web feed watching: incremental dedup, keyword-gated trigger enqueue, optional knowledge indexing, notify retry never re-triggers |
 | `daily-brief` | `cron` `submit` | Daily brief: calendar/todos/mail/archive aggregation with graceful degradation, redacted receipt-chain push |
 | `git-sync` | `events` `effect` `submit` `http` | Multi-platform issue label dispatch & status write-back (GitHub/GHE, GitLab, Gitea/Forgejo): signed webhooks, anti-loop, idempotent origin merge |
+| `local-runner` | `exec` | Zero-deploy local L2 Runner (ephemeral + deployed): restricted Node child process / container dual mode, fail-closed security gates |
+| `fn-distill` | `cron` `submit` | Distill `functions/` drafts from repeated workflows for human approval: never auto-deploys, never overwrites, secret-gate fail-closed |
 
 ## Verification Status
 

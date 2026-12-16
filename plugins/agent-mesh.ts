@@ -4,7 +4,7 @@ import type { Timeout } from "node:timers";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ExecProvider, ExecRunInput, ExecRunResult, PluginApi, PluginHttpHandler } from "@cospi/plugin";
+import type { ExecProvider, ExecRunInput, ExecRunResult, FunctionSpec, PluginApi, PluginHttpHandler, RunnerCapability } from "@cospi/plugin";
 
 /**
  * agent-mesh —— 主从协同与双向通信插件(issue #5,Hub/Node 双模式单文件)。
@@ -20,9 +20,15 @@ import type { ExecProvider, ExecRunInput, ExecRunResult, PluginApi, PluginHttpHa
  *                  "node-b": { "token": "env:MESH_TOKEN_NODE_B" } } } }
  *   Node:{ "module": "<stateDir>/plugins/agent-mesh.ts", "name": "agent-mesh-node", "enabled": true,
  *     "permissions": ["submit", "effect", "events", "cron"],
+ *     "requires": ["local-runner"],  // 本机 Runner 插件的**注册名**(内核按注册名注入 api.deps)
  *     "config": { "mode": "node", "hub_url": "https://hub.internal:8443/v1/plugin/agent-mesh-hub",
  *       "token": "env:MESH_NODE_TOKEN", "tags": ["gpu"], "allow_persons": ["alice", "bob"],
+ *       "runner_caps": ["ephemeral", "deployed"],
+ *       "runner_limits": { "maxTimeoutMs": 60000, "maxCodeBytes": 32768 },
+ *       "allow_remote_ephemeral": true, "allow_remote_deploy": false,
  *       "heartbeat_s": 30, "max_hops": 3 } }
+ *     (requires 仅在本机装有 l2-runner 插件时声明;未装则去掉该行——fn.* 信封一律 fail-closed
+ *      错误回执,绝不自建沙箱。契约定稿见 docs/mesh-runner.md。)
  *
  * 关键设计与不变量:
  * - 三端点(Hub,api.http):POST register(注册/心跳)、GET stream(SSE 下行信封流,res 保持打开
@@ -59,6 +65,23 @@ import type { ExecProvider, ExecRunInput, ExecRunResult, PluginApi, PluginHttpHa
  * - 内核契约:setup 开头结构化断言 api.node({node_id|id, role:"primary"|"satellite"},cospi#52),
  *   缺失即抛(fail-closed,不做静默降级)。mesh_exec 在 node:vm 限时执行——主节点经 token 验签后
  *   才能下发,视为可信控制面;vm 时限额但不限恶意代码。
+ *
+ * ── issue #18 mesh-runner:agent-mesh ↔ L2 Runner 插件层桥接(cospi#64,零内核改动)────
+ * Hub 侧:对通告 runner_caps 的在线从节点,经 api.exec 注册标准 RunnerProvider——`mesh:<node_id>`
+ *   (直达)与 `mesh-tag:<tag>`(标签路由,tag_runners 可裁剪);health 反映心跳活跃态+能力档;
+ *   run/deploy/invoke/remove 封装 fn.run / fn.deploy / fn.invoke / fn.remove 信封(hop_count=1
+ *   起步,严格递增受 max_hops)经 SSE 下发并等 fn.result 回执。fn 信封限期投递不进 outbox 重放。
+ * Node 侧:fn.* 信封**不自建沙箱**,经插件 v2 requires/provides(api.deps)取本机 RunnerProvider
+ *   委托执行(取用三态:api.deps.reveal("l2-runner") / api.deps.facets() / 直键 api.deps["l2-runner"],
+ *   契约定稿见 docs/mesh-runner.md);拿不到 facet → fail-closed 错误回执。
+ * 安全红线(全部 fail-closed + api.log 审计):①从节点本地主权 allow_remote_ephemeral /
+ *   allow_remote_deploy(缺省 false,绝不因请求来自主节点而放宽;invoke 只调本地已部署函数不受闸);
+ *   ②明文密钥检测双端拒发/拒收(api.redact 已知名单 + 特征规则,只回规则名零回显);③hop_count
+ *   严格递增受 max_hops;④超时预算取 min(主节点预算, 从节点上限);⑤代码/载荷按 UTF-8 字节
+ *   (Buffer.byteLength)双端限额;⑥回传 output/logs/error 前一律 api.redact。
+ * 记账:Hub 侧调用形状镜像内核 recordFnRun(usage_ledger transport=runner / domain_events)
+ *   落 mesh-status.json 的 runner_calls/runner_events;内核经 runFunction 调用本 RunnerProvider
+ *   时自动写真实 usage_ledger 与 domain_events(零内核改动)。
  */
 
 interface ReadableLike {
@@ -103,19 +126,57 @@ export interface MeshConfig {
   heartbeat_s?: number;
   /** 跨节点委派 hop 上限(防死循环),缺省 3。 */
   max_hops?: number;
+  /** Node:本机允许对外暴露的 Runner 能力档(本地策略裁剪;缺省空=不接受任何远程 fn.*)。 */
+  runner_caps?: ("ephemeral" | "deployed")[];
+  /** Node/Hub:Runner 预算双闸——超时预算取 min(双方),代码/载荷按 UTF-8 字节限额(缺省 60s / 32KiB)。 */
+  runner_limits?: { maxTimeoutMs?: number; maxCodeBytes?: number };
+  /** Node 本地主权:是否接受远程一次性代码注入(fn.run;缺省 false=fail-closed 拒)。 */
+  allow_remote_ephemeral?: boolean;
+  /** Node 本地主权:是否接受远程部署/下线(fn.deploy/fn.remove;缺省 false;fn.invoke 调本地已部署函数不受此闸)。 */
+  allow_remote_deploy?: boolean;
+  /** Hub:暴露为 mesh-tag:<tag> 虚拟 Runner 的标签(缺省=全部 runner_tags;[] 关闭)。 */
+  tag_runners?: string[];
   /** 注入的网络面(Node 出站用);缺省 globalThis.fetch。 */
   fetch?: FetchLike;
 }
 
-/** 下行信封(SSE 传输单元;kind 决定 body 语义)。 */
+/** 下行信封(SSE 传输单元;kind 决定 body 语义)。fn.* 为 mesh-runner 桥接(issue #18)。 */
 interface MeshEnvelope {
   envelope_id: string;
-  kind: "mesh_dispatch" | "mesh_exec" | "mesh_result";
+  kind: "mesh_dispatch" | "mesh_exec" | "mesh_result" | "fn.run" | "fn.deploy" | "fn.invoke" | "fn.remove";
   from: string;
   to: string;
   hop_count: number;
   ts: string;
   body: Record<string, unknown>;
+}
+
+/** fn.* 信封操作面(mesh-runner)。 */
+type FnOp = "run" | "deploy" | "invoke" | "remove";
+
+/** fn.result 回执载荷(Node→Hub;output/logs/error 一律出口脱敏后回传)。 */
+interface FnReceipt {
+  ok: boolean;
+  output?: string;
+  logs?: string[];
+  error?: string;
+  result?: { id?: string; version?: string; endpoint?: string };
+}
+
+/** cospi#64 RunnerProvider 结构化断言面(单文件不引运行时依赖;provides() 注入值即此形)。 */
+interface RunnerLike {
+  capabilities?: RunnerCapability[];
+  health?(): Promise<{ ok: boolean; detail?: string }>;
+  run(input: ExecRunInput): Promise<ExecRunResult>;
+  deploy?(fn: FunctionSpec): Promise<{ id: string; version: string; endpoint?: string }>;
+  invoke?(name: string, args: unknown, opts?: { timeoutMs?: number }): Promise<ExecRunResult>;
+  remove?(name: string): Promise<void>;
+}
+
+/** Runner 预算双闸(超时/字节限额;Hub 与 Node 各持一份,min(双方) 收口)。 */
+interface RunnerLimits {
+  maxTimeoutMs: number;
+  maxCodeBytes: number;
 }
 
 /** mesh_dispatch 效果载荷(合约形状;入队持久化后由 onEffect 投递)。 */
@@ -149,6 +210,18 @@ interface MeshTicketInput {
 
 const MESH_VERSION = "1.0.0";
 const BOUND = 512;
+const RUNNER_CAPS: readonly RunnerCapability[] = ["ephemeral", "deployed"];
+const DEFAULT_MAX_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_CODE_BYTES = 32 * 1024;
+const MAX_TIMEOUT_MS = 600_000;
+const MAX_CODE_BYTES = 1024 * 1024;
+/** 整封 body JSON 字节上限 = max_code_bytes × 8(制品体积双端校验用)。 */
+const PAYLOAD_FACTOR = 8;
+/** fn 往返等待余量:Node 回执先于 Hub 等待定时器到点(budget+500 < budget+1000)。 */
+const FN_SLACK_NODE_MS = 500;
+const FN_SLACK_HUB_MS = 1000;
+const FLAT_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const HOST_RE = /^[a-z0-9][a-z0-9.-]*(:\d{1,5})?$/i;
 
 /** 单文件插件无共享类型守卫模块,全文件唯一规范化守卫(网络 JSON/事件数据收口用)。 */
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -169,6 +242,151 @@ function strArray(v: unknown): string[] {
 
 function evict<K>(m: Map<K, unknown>): void {
   while (m.size > BOUND) m.delete(m.keys().next().value as K);
+}
+
+function clampNum(v: unknown, lo: number, hi: number, dflt: number): number {
+  const n = asNum(v);
+  if (n === undefined) return dflt;
+  return Math.min(Math.max(Math.floor(n), lo), hi);
+}
+
+/** UTF-8 字节长度(代码/制品双端限额唯一计量口径,issue #18 红线⑤)。 */
+function utf8Bytes(s: string): number {
+  return Buffer.byteLength(s, "utf8");
+}
+
+function readRunnerLimits(raw: unknown): RunnerLimits {
+  const r = isRecord(raw) ? raw : {};
+  return {
+    maxTimeoutMs: clampNum(r.maxTimeoutMs, 1, MAX_TIMEOUT_MS, DEFAULT_MAX_TIMEOUT_MS),
+    maxCodeBytes: clampNum(r.maxCodeBytes, 1, MAX_CODE_BYTES, DEFAULT_MAX_CODE_BYTES),
+  };
+}
+
+/**
+ * 明文密钥探测(core/src/secrets.ts issue#42 特征形制副本 + api.redact 已知名单),
+ * 双端拒发/拒收共用;命中只回规则名,零回显原值。
+ */
+const SECRET_TEXT_RES: { name: string; re: RegExp }[] = [
+  { name: "api-key", re: /\bsk-[A-Za-z0-9_-]{16,}/ },
+  { name: "aws-access-key", re: /\bAKIA[0-9A-Z]{16}\b/ },
+  { name: "github-token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
+  { name: "chat-bot-token", re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/ },
+  { name: "private-key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  { name: "bearer", re: /\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/i },
+  { name: "conn-string", re: /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqp|mssql|sqlserver):\/\/[^\s/'"]*:[^\s/'"]+@[^\s"']+/i },
+  { name: "secret-name", re: /\b[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Za-z0-9_]*\s*[:=]\s*["'][^"'\s]{8,}["']/ },
+  { name: "env-assign", re: /^[ \t]*[A-Z0-9_]*_(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*[ \t]*=[ \t]*\S/m },
+];
+
+function detectSecrets(api: PluginApi, text: string): string[] {
+  const hits = new Set<string>();
+  for (const p of SECRET_TEXT_RES) if (p.re.test(text)) hits.add(p.name);
+  if (Object.keys(api.redact(text).hits ?? {}).length > 0) hits.add("known-value");
+  return [...hits];
+}
+
+/** Runner facet 收口:RunnerProvider 本体或 { runner } 包装,形制不符=fail-closed 上层报错。 */
+function unwrapRunner(v: unknown): RunnerLike | null {
+  if (!isRecord(v)) return null;
+  if (typeof v.run === "function") {
+    const provider = v as unknown as RunnerLike; // 结构化断言:run 是协议必备方法,其余形制调用点逐个收口
+    return provider;
+  }
+  return isRecord(v.runner) ? unwrapRunner(v.runner) : null;
+}
+
+/**
+ * deps facet 契约定稿(docs/mesh-runner.md):节点插件 manifest 声明 requires:[<本机 Runner 注册名>],
+ * 取用四态收口——① api.deps.reveal("l2-runner") ② api.deps.facets() 映射/列表 ③ 内核 v2 实契约直键
+ * api.deps[<注册名>](provides() 返回值;cospi index.ts:468 键=注册名) ④ 全量扫 values 形制匹配。
+ * 拿不到合法 RunnerProvider → null(调用方 fail-closed)。
+ */
+function resolveRunnerFacet(api: PluginApi): RunnerLike | null {
+  const host = api as unknown as { deps?: unknown }; // cospi v2 deps 契约面,插件包类型未声明 → 结构化断言
+  const deps = host.deps;
+  if (!isRecord(deps)) return null;
+  const reveal = deps.reveal;
+  if (typeof reveal === "function") {
+    const got = unwrapRunner(Reflect.apply(reveal, deps, ["l2-runner"]));
+    if (got) return got;
+  }
+  const facets = deps.facets;
+  if (typeof facets === "function") {
+    const out = Reflect.apply(facets, deps, []);
+    if (isRecord(out)) {
+      const got = unwrapRunner(out["l2-runner"]);
+      if (got) return got;
+    }
+    if (Array.isArray(out)) {
+      for (const f of out) {
+        if (isRecord(f) && asStr(f.name) === "l2-runner") {
+          const got = unwrapRunner(f.provides ?? f.value ?? f.runner);
+          if (got) return got;
+        }
+      }
+    }
+  }
+  const named = unwrapRunner(deps["l2-runner"]);
+  if (named) return named;
+  // 内核实契约(services 键=插件注册名,如 local-runner):全量扫值,取第一个形制合法的 RunnerProvider。
+  for (const v of Object.values(deps)) {
+    const got = unwrapRunner(v);
+    if (got) return got;
+  }
+  return null;
+}
+
+/** FunctionSpec 形制硬闸(从节点入站 fail-closed:越界/缺参/路径穿越一律拒)。 */
+function parseFnSpec(raw: unknown): { spec: FunctionSpec } | { error: string } {
+  if (!isRecord(raw)) return { error: "fn spec missing (fail-closed)" };
+  const name = asStr(raw.name);
+  if (!FLAT_NAME_RE.test(name)) return { error: "fn.name 形制非法(fail-closed)" };
+  const version = asStr(raw.version);
+  if (!version) return { error: "fn.version 必填(fail-closed)" };
+  const entry = asStr(raw.entry);
+  if (!entry || entry.includes("..") || entry.startsWith("/")) return { error: "fn.entry 形制非法(fail-closed)" };
+  const runtime = asStr(raw.runtime);
+  if (!runtime) return { error: "fn.runtime 必填(fail-closed)" };
+  const code = asStr(raw.code);
+  if (!code) return { error: "fn.code 必填(fail-closed)" };
+  const timeoutMs = asNum(raw.timeoutMs);
+  if (timeoutMs === undefined || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) return { error: "fn.timeoutMs 越界(fail-closed)" };
+  const maxArtifactBytes = asNum(raw.maxArtifactBytes);
+  if (maxArtifactBytes === undefined || maxArtifactBytes < 1) return { error: "fn.maxArtifactBytes 非法(fail-closed)" };
+  let allowHosts: string[] | undefined;
+  const hosts = raw.allowHosts;
+  if (hosts !== undefined) {
+    if (!Array.isArray(hosts) || hosts.some((h) => typeof h !== "string" || !HOST_RE.test(h))) {
+      return { error: "fn.allowHosts 形制非法(fail-closed)" };
+    }
+    allowHosts = hosts as string[]; // 元素已逐个 typeof + HOST_RE 校验
+  }
+  const description = asStr(raw.description);
+  return {
+    spec: {
+      name,
+      version,
+      entry,
+      runtime,
+      ...(description ? { description } : {}),
+      ...(raw.inputSchema !== undefined ? { inputSchema: raw.inputSchema } : {}),
+      ...(allowHosts ? { allowHosts } : {}),
+      timeoutMs,
+      maxArtifactBytes,
+      code,
+    },
+  };
+}
+
+/** 出口脱敏收口:回传 output/logs/error 一律 api.redact(红线③)。 */
+function redactReceipt(api: PluginApi, r: { ok: boolean; output?: string; logs?: string[]; error?: string }): FnReceipt {
+  return {
+    ok: r.ok === true,
+    ...(typeof r.output === "string" ? { output: api.redact(r.output).text } : {}),
+    logs: (Array.isArray(r.logs) ? r.logs : []).map((l) => api.redact(String(l)).text),
+    ...(typeof r.error === "string" && r.error ? { error: api.redact(r.error).text } : {}),
+  };
 }
 
 /** 配置值两态:内核 resolveSecrets 已解析的明文,或手装未解析的 "env:VAR" 引用(自取 process.env,fail-closed)。 */
@@ -235,21 +453,28 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
   if (creds.size === 0) throw new Error("agent-mesh: hub 模式必须配置 nodes(节点凭据映射)");
 
   let stopped = false;
-  const nodeStates = new Map<string, { tags: string[]; slots_free: number; version: string; last_seen: string }>();
+  const nodeStates = new Map<
+    string,
+    { tags: string[]; runner_tags: string[]; slots_free: number; version: string; last_seen: string; runner_caps: RunnerCapability[]; runner_limits: RunnerLimits }
+  >();
   const streams = new Map<string, ServerResponse>(); // nodeId → 活跃 SSE 连接(在线=有活跃流)
   const outbox = new Map<string, MeshEnvelope[]>(); // nodeId → 未确认下行信封(重连按 last_ack_id 补拉)
   const pendingExecs = new Map<string, { resolve: (r: ExecRunResult) => void; timer: Timeout }>();
+  const pendingFns = new Map<string, { resolve: (r: FnReceipt) => void; timer: Timeout }>(); // fn.result 回执关联表
   const escalated = new Map<string, string>(); // envelope_id → ts(同 envelope 重放 trigger 恰好一次)
   const queryTickets = new Map<string, { envelope_id: string; node_id: string }>(); // 查询工单 → 回执信封
   const meshTickets = new Map<string, { envelope_id: string; node_id: string }>(); // mesh 工单 → 审计归属
   const execProviders = new Set<string>();
+  const runnerProviders = new Set<string>(); // mesh:<id> / mesh-tag:<tag> 注册名去重(api.exec 重名即抛)
 
   const status: {
     nodes: Record<string, { tags: string[]; slots_free: number; version: string; last_seen: string; online: boolean }>;
     digests: unknown[];
     reports: unknown[];
     audit: unknown[];
-  } = { nodes: {}, digests: [], reports: [], audit: [] };
+    runner_calls: unknown[]; // usage_ledger 形状镜像(recordFnRun 字段面,issue #18 验收⑥)
+    runner_events: unknown[]; // domain_events 形状镜像(fn.executed/fn.failed/fn.deployed/fn.removed)
+  } = { nodes: {}, digests: [], reports: [], audit: [], runner_calls: [], runner_events: [] };
   const saveStatus = (): void => {
     try {
       writeFileSync(join(api.stateDir, "mesh-status.json"), JSON.stringify(status, null, 2));
@@ -269,17 +494,20 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
     if (i >= 0) list.splice(i, 1);
   };
 
-  const pushEnvelope = (nodeId: string, env: MeshEnvelope): void => {
-    const list = outbox.get(nodeId) ?? [];
-    list.push(env);
-    while (list.length > BOUND) list.shift();
-    outbox.set(nodeId, list);
+  /** ephemeral=true 的限期信封(fn.*)只投活跃流,不进 outbox——绝不跨重连重放过期执行请求。 */
+  const pushEnvelope = (nodeId: string, env: MeshEnvelope, ephemeral = false): void => {
+    if (!ephemeral) {
+      const list = outbox.get(nodeId) ?? [];
+      list.push(env);
+      while (list.length > BOUND) list.shift();
+      outbox.set(nodeId, list);
+    }
     const live = streams.get(nodeId);
     if (live) {
       try {
         live.write(`data: ${JSON.stringify(env)}\n\n`);
       } catch {
-        /* 写失败:留 outbox 待重连补拉 */
+        /* 写失败:非限期信封留 outbox 待重连补拉;限期信封由等待定时器判负 */
       }
     }
   };
@@ -317,6 +545,231 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
     api.exec(provider);
   };
 
+  // ── issue #18 mesh-runner:标准 RunnerProvider 注册(mesh:<id> 直达 / mesh-tag:<tag> 路由)──
+  /** 心跳活跃态 = 有活跃 SSE 流且 last_seen 在 3×heartbeat 窗口内(health 反映心跳活跃+能力档)。 */
+  const isLive = (nodeId: string): boolean => {
+    const ts = Date.parse(nodeStates.get(nodeId)?.last_seen ?? "");
+    return streams.has(nodeId) && Number.isFinite(ts) && Date.now() - ts <= Math.max(3 * heartbeatS * 1000, 30_000);
+  };
+
+  const nodeHealth = (nodeId: string): { ok: boolean; detail?: string } => {
+    const st = nodeStates.get(nodeId);
+    if (!st) return { ok: false, detail: "unknown node" };
+    const caps = st.runner_caps.join(",") || "none";
+    if (!isLive(nodeId)) return { ok: false, detail: streams.has(nodeId) ? `stale heartbeat; caps=${caps}` : `offline; caps=${caps}` };
+    return { ok: true, detail: `online; caps=${caps}` };
+  };
+
+  /** 记账镜像:usage_ledger(transport=runner)行 + domain_events 行,字段=内核 recordFnRun 形状。 */
+  const recordRunner = (
+    op: FnOp,
+    rec: { envelope_id: string; node_id: string; runner: string; name: string; ok: boolean; ms: number; error?: string; version?: string },
+  ): void => {
+    const ts = new Date().toISOString();
+    if (op === "run" || op === "invoke") {
+      pushBounded(status.runner_calls, {
+        ts,
+        envelope_id: rec.envelope_id,
+        node_id: rec.node_id,
+        name: rec.name,
+        runner: rec.runner,
+        source: identity.node_id,
+        ok: rec.ok,
+        ms: rec.ms,
+        ...(rec.error ? { error: rec.error } : {}),
+        transport: "runner",
+        channel: "runner",
+        purpose: "function",
+        model_id: `fn:${rec.name}`,
+        model_class: "s",
+        status: rec.ok ? "ok" : "error",
+        latency_ms: rec.ms,
+        http_status: rec.ok ? 200 : 500,
+        cost: 0,
+      });
+      pushBounded(status.runner_events, {
+        ts,
+        type: rec.ok ? "fn.executed" : "fn.failed",
+        subject: `fn:${rec.name}`,
+        data: { runner: rec.runner, source: identity.node_id, ms: rec.ms, error: rec.error ?? null },
+      });
+    } else if (op === "deploy") {
+      pushBounded(status.runner_events, {
+        ts,
+        type: rec.ok ? "fn.deployed" : "fn.failed",
+        subject: `fn:${rec.name}`,
+        data: { runner: rec.runner, version: rec.version ?? "", source: identity.node_id, ...(rec.error ? { error: rec.error } : {}) },
+      });
+    } else {
+      pushBounded(status.runner_events, {
+        ts,
+        type: rec.ok ? "fn.removed" : "fn.failed",
+        subject: `fn:${rec.name}`,
+        data: { runner: rec.runner, ...(rec.error ? { error: rec.error } : {}) },
+      });
+    }
+    api.log(`mesh: runner ${rec.runner} ${op} fn=${rec.name} ${rec.ok ? "ok" : "fail"} ${rec.ms}ms${rec.error ? `:${rec.error}` : ""}`);
+    saveStatus();
+  };
+
+  /**
+   * fn.* 信封下发 + fn.result 回执关联(红线:离线/超限/超字节/明文密钥全部 Hub 出站先 fail-closed;
+   * 超时预算取 min(主节点预算, 从节点上限);hop_count=1 起步严格递增)。
+   */
+  const fnCall = async (nodeId: string, runner: string, op: FnOp, body: Record<string, unknown>, fnName: string): Promise<FnReceipt> => {
+    const t0 = Date.now();
+    let envelopeId = "";
+    const settle = (r: FnReceipt): FnReceipt => {
+      const result = r.result;
+      recordRunner(op, {
+        envelope_id: envelopeId,
+        node_id: nodeId,
+        runner,
+        name: fnName,
+        ok: r.ok,
+        ms: Date.now() - t0,
+        ...(r.error ? { error: r.error } : {}),
+        ...(result?.version ? { version: result.version } : {}),
+      });
+      return r;
+    };
+    if (stopped) return settle({ ok: false, error: "stopped" });
+    const st = nodeStates.get(nodeId);
+    const cap: RunnerCapability = op === "run" ? "ephemeral" : "deployed";
+    if (!st || !st.runner_caps.includes(cap)) return settle({ ok: false, error: `node does not offer capability ${cap} (fail-closed)` });
+    if (!isLive(nodeId)) return settle({ ok: false, error: "node offline (fail-closed)" });
+    const limits: RunnerLimits = {
+      maxTimeoutMs: Math.min(st.runner_limits.maxTimeoutMs, cfg.runner_limits?.maxTimeoutMs ?? MAX_TIMEOUT_MS),
+      maxCodeBytes: Math.min(st.runner_limits.maxCodeBytes, cfg.runner_limits?.maxCodeBytes ?? MAX_CODE_BYTES),
+    };
+    // 双端 UTF-8 字节限额(红线⑤):代码与整封载荷 Hub 出站先拒
+    const codeText = op === "deploy" ? asStr(isRecord(body.fn) ? body.fn.code : "") : asStr(body.code);
+    const codeBytes = utf8Bytes(codeText);
+    if (codeText && codeBytes > limits.maxCodeBytes) return settle({ ok: false, error: `code ${codeBytes}B exceeds max_code_bytes ${limits.maxCodeBytes} (fail-closed)` });
+    const payloadBytes = utf8Bytes(JSON.stringify(body));
+    if (payloadBytes > limits.maxCodeBytes * PAYLOAD_FACTOR) {
+      return settle({ ok: false, error: `payload ${payloadBytes}B exceeds ${limits.maxCodeBytes * PAYLOAD_FACTOR}B (fail-closed)` });
+    }
+    // 明文密钥检测(红线②):命中即拒发,只回规则名
+    const rules = detectSecrets(api, JSON.stringify(body));
+    if (rules.length) return settle({ ok: false, error: `plaintext secret detected (fail-closed): ${rules.join(",")}` });
+    // 超时预算取 min(双方)(红线④)
+    const budget = clampNum(asNum(body.timeoutMs) ?? (op === "run" || op === "invoke" ? 10_000 : 30_000), 1, limits.maxTimeoutMs);
+    const sent: Record<string, unknown> = op === "run" || op === "invoke" ? { ...body, timeoutMs: budget } : body;
+    if (pendingFns.size >= BOUND) return settle({ ok: false, error: "too many pending fn calls (fail-closed)" });
+    envelopeId = randomUUID();
+    const wait = Promise.withResolvers<FnReceipt>();
+    const timer = setTimeout(() => {
+      pendingFns.delete(envelopeId);
+      wait.resolve({ ok: false, error: "timeout (fail-closed)" });
+    }, budget + FN_SLACK_HUB_MS);
+    pendingFns.set(envelopeId, { resolve: wait.resolve, timer });
+    pushEnvelope(nodeId, { envelope_id: envelopeId, kind: `fn.${op}`, from: identity.node_id, to: nodeId, hop_count: 1, ts: new Date().toISOString(), body: sent }, true);
+    return settle(await wait.promise);
+  };
+
+  const makeNodeRunner = (nodeId: string): ExecProvider => {
+    const runnerName = `mesh:${nodeId}`;
+    return {
+      name: runnerName,
+      get capabilities(): RunnerCapability[] {
+        return [...(nodeStates.get(nodeId)?.runner_caps ?? [])];
+      },
+      health: async () => nodeHealth(nodeId),
+      run: (input: ExecRunInput) => fnCall(nodeId, runnerName, "run", { code: input.code, args: input.args ?? null, timeoutMs: input.timeoutMs }, "ephemeral"),
+      deploy: async (fn: FunctionSpec) => {
+        const r = await fnCall(nodeId, runnerName, "deploy", { fn }, asStr(fn?.name) || "unknown");
+        if (!r.ok) throw new Error(r.error ?? "deploy failed");
+        const deployed = (r.result ?? {}) as { id: string; version: string; endpoint?: string }; // fn.result 回执字段在 /reply 收口处逐字段 asStr 校验
+        return deployed;
+      },
+      invoke: (fnName: string, args: unknown, opts?: { timeoutMs?: number }) =>
+        fnCall(nodeId, runnerName, "invoke", { name: fnName, args: args ?? null, timeoutMs: opts?.timeoutMs }, asStr(fnName) || "unknown"),
+      remove: async (fnName: string) => {
+        const r = await fnCall(nodeId, runnerName, "remove", { name: fnName }, asStr(fnName) || "unknown");
+        if (!r.ok) throw new Error(r.error ?? "remove failed");
+      },
+    };
+  };
+
+  /** 标签路由虚拟 Runner:调用时从在线+能力档匹配节点里取健康节点执行。 */
+  const makeTagRunner = (tag: string): ExecProvider => {
+    const runnerName = `mesh-tag:${tag}`;
+    const eligible = (cap?: RunnerCapability): string[] =>
+      [...creds.keys()]
+        .filter((id) => (nodeStates.get(id)?.runner_tags ?? []).includes(tag))
+        .filter((id) => (cap ? (nodeStates.get(id)?.runner_caps ?? []).includes(cap) : true))
+        .filter((id) => isLive(id))
+        .sort((a, b) => {
+          const la = Date.parse(nodeStates.get(a)?.last_seen ?? "");
+          const lb = Date.parse(nodeStates.get(b)?.last_seen ?? "");
+          return lb - la || (nodeStates.get(b)?.slots_free ?? 0) - (nodeStates.get(a)?.slots_free ?? 0) || a.localeCompare(b);
+        });
+    const pick = (cap: RunnerCapability): FnReceipt | string => {
+      const id = eligible(cap)[0];
+      return id ?? { ok: false, error: `no healthy node for tag ${tag} (fail-closed)` };
+    };
+    return {
+      name: runnerName,
+      get capabilities(): RunnerCapability[] {
+        const caps = new Set<RunnerCapability>();
+        for (const id of creds.keys()) {
+          if ((nodeStates.get(id)?.runner_tags ?? []).includes(tag)) for (const c of nodeStates.get(id)?.runner_caps ?? []) caps.add(c);
+        }
+        return [...caps];
+      },
+      health: async () => {
+        const ids = eligible();
+        return ids.length ? { ok: true, detail: `nodes=${ids.join(",")}; caps=${[...new Set(ids.flatMap((id) => nodeStates.get(id)?.runner_caps ?? []))].join(",") || "none"}` } : { ok: false, detail: "no healthy node" };
+      },
+      run: (input: ExecRunInput) => {
+        const id = pick("ephemeral");
+        return typeof id === "string"
+          ? fnCall(id, runnerName, "run", { code: input.code, args: input.args ?? null, timeoutMs: input.timeoutMs }, "ephemeral")
+          : Promise.resolve(id);
+      },
+      deploy: async (fn: FunctionSpec) => {
+        const id = pick("deployed");
+        if (typeof id !== "string") throw new Error(id.error);
+        const r = await fnCall(id, runnerName, "deploy", { fn }, asStr(fn?.name) || "unknown");
+        if (!r.ok) throw new Error(r.error ?? "deploy failed");
+        const deployed = (r.result ?? {}) as { id: string; version: string; endpoint?: string }; // fn.result 回执字段在 /reply 收口处逐字段 asStr 校验
+        return deployed;
+      },
+      invoke: (fnName: string, args: unknown, opts?: { timeoutMs?: number }) => {
+        const id = pick("deployed");
+        return typeof id === "string"
+          ? fnCall(id, runnerName, "invoke", { name: fnName, args: args ?? null, timeoutMs: opts?.timeoutMs }, asStr(fnName) || "unknown")
+          : Promise.resolve(id);
+      },
+      remove: async (fnName: string) => {
+        const id = pick("deployed");
+        if (typeof id !== "string") throw new Error(id.error);
+        const r = await fnCall(id, runnerName, "remove", { name: fnName }, asStr(fnName) || "unknown");
+        if (!r.ok) throw new Error(r.error ?? "remove failed");
+      },
+    };
+  };
+
+  /** 通告 runner_caps 的在线从节点 → 标准 RunnerProvider(tag_runners 裁剪标签虚拟 Runner)。 */
+  const ensureRunnerProviders = (nodeId: string, caps: RunnerCapability[], runnerTags: string[]): void => {
+    if (!caps.length) return; // 只为声明了能力档的从节点建 Runner(未通告=不暴露)
+    const name = `mesh:${nodeId}`;
+    if (!runnerProviders.has(name)) {
+      runnerProviders.add(name);
+      api.exec(makeNodeRunner(nodeId));
+    }
+    const wanted = cfg.tag_runners;
+    for (const tag of runnerTags) {
+      if (Array.isArray(wanted) && !wanted.includes(tag)) continue;
+      const tagName = `mesh-tag:${tag}`;
+      if (!runnerProviders.has(tagName)) {
+        runnerProviders.add(tagName);
+        api.exec(makeTagRunner(tag));
+      }
+    }
+  };
+
   // Bearer 验签:token 从 nodes 映射逐个常数时间比对;返回归属节点 id,未授权 null。
   const authNode = (req: IncomingMessage): string | null => {
     const raw = asStr(req.headers.authorization) || asStr(req.headers.Authorization);
@@ -347,11 +800,28 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
         sendJson(res, 403, { error: "tags not allowed" });
         return true;
       }
-      nodeStates.set(id, { tags, slots_free: asNum(body.slots_free) ?? 0, version: asStr(body.version), last_seen: new Date().toISOString() });
+      // issue #18:能力通告(受本地策略裁剪的 runner_caps + runner_tags + runner_limits);越档=拒登记
+      const capsRaw = strArray(body.runner_caps);
+      if (capsRaw.some((c) => !RUNNER_CAPS.includes(c as RunnerCapability))) {
+        sendJson(res, 403, { error: "invalid runner_caps" });
+        return true;
+      }
+      const runnerCaps = capsRaw as RunnerCapability[];
+      const runnerTags = strArray(body.runner_tags).length ? strArray(body.runner_tags) : tags;
+      nodeStates.set(id, {
+        tags,
+        runner_tags: runnerTags,
+        slots_free: asNum(body.slots_free) ?? 0,
+        version: asStr(body.version),
+        last_seen: new Date().toISOString(),
+        runner_caps: runnerCaps,
+        runner_limits: readRunnerLimits(body.runner_limits),
+      });
       const st = nodeStates.get(id)!;
       status.nodes[id] = { ...st, online: streams.has(id) };
       saveStatus();
       ensureExecProvider(id);
+      ensureRunnerProviders(id, runnerCaps, runnerTags);
       sendJson(res, 200, { ok: true, node_id: id, heartbeat_s: heartbeatS, max_hops: maxHops });
       return true;
     },
@@ -523,6 +993,25 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
         sendJson(res, 200, { ok: true });
         return true;
       }
+      if (kind === "fn.result") {
+        // issue #18:fn.* 回执关联(Node 侧已 api.redact;迟到回执=等待表已判负,幂等吞掉)
+        dropEnvelope(fromNode, envelopeId);
+        const pending = pendingFns.get(envelopeId);
+        if (pending) {
+          clearTimeout(pending.timer);
+          pendingFns.delete(envelopeId);
+          const result = body.result;
+          pending.resolve({
+            ok: body.ok === true,
+            ...(asStr(body.output) ? { output: asStr(body.output) } : {}),
+            logs: strArray(body.logs),
+            ...(asStr(body.error) ? { error: asStr(body.error) } : {}),
+            ...(isRecord(result) ? { result: { id: asStr(result.id) || undefined, version: asStr(result.version) || undefined, endpoint: asStr(result.endpoint) || undefined } } : {}),
+          });
+        }
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
       sendJson(res, 400, { error: `unknown kind ${kind}` });
       return true;
     },
@@ -652,6 +1141,11 @@ function setupHub(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, h
       pending.resolve({ ok: false, error: "stopped" });
     }
     pendingExecs.clear();
+    for (const [, pending] of pendingFns) {
+      clearTimeout(pending.timer);
+      pending.resolve({ ok: false, error: "stopped" });
+    }
+    pendingFns.clear();
     saveStatus();
   });
 }
@@ -667,6 +1161,13 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
   const tags = strArray(cfg.tags);
   // 本地权限边界:信封携带的 person 不在列即拒绝(缺省=拒绝所有人,fail-closed)
   const allowPersons = strArray(cfg.allow_persons);
+  // issue #18 mesh-runner:能力通告(本地策略裁剪)+ 本地主权开关(缺省 false=fail-closed,红线①)
+  const capsCfg = strArray(cfg.runner_caps);
+  if (capsCfg.some((c) => !RUNNER_CAPS.includes(c as RunnerCapability))) throw new Error("agent-mesh: runner_caps 只能是 ephemeral | deployed");
+  const runnerCaps = capsCfg as RunnerCapability[];
+  const runnerLimits = readRunnerLimits(cfg.runner_limits);
+  const allowRemoteEphemeral = cfg.allow_remote_ephemeral === true;
+  const allowRemoteDeploy = cfg.allow_remote_deploy === true;
   const doFetch: FetchLike = cfg.fetch ?? ((u, i) => fetch(u, i));
   const authHeaders: Record<string, string> = { authorization: `Bearer ${token}` };
 
@@ -677,6 +1178,7 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
   const seen = new Map<string, true>(); // 信封级幂等:重复投递不重复建票/执行
   const pendingTickets = new Map<string, { envelope_id: string; person: string; constraints: unknown }>();
   const sleepers = new Set<{ t: Timeout; done: () => void }>();
+  const fnTimers = new Set<Timeout>(); // fn 执行预算定时器(onStop 全清)
 
   const sleep = (ms: number): Promise<void> => {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -705,6 +1207,7 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
         tags,
         slots_free: 1 - Math.min(1, pendingTickets.size),
         version: MESH_VERSION,
+        ...(runnerCaps.length ? { runner_caps: runnerCaps, runner_tags: tags, runner_limits: runnerLimits } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -726,6 +1229,7 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
   api.onEffect("mesh_wiki_query", async (p) => uplink({ ...p, kind: "mesh_wiki_query" }));
   api.onEffect("mesh_digest", async (p) => uplink({ ...p, kind: "mesh_digest" }));
   api.onEffect("mesh_exec_result", async (p) => uplink({ ...p, kind: "mesh_exec_result" }));
+  api.onEffect("fn_result", async (p) => uplink({ ...p, kind: "fn.result" }));
 
   /** mesh_exec:node:vm 限时执行(主节点 token 验签后下发,视为可信控制面)。 */
   const runExec = (body: Record<string, unknown>): { ok: boolean; output?: string; logs: string[]; error?: string } => {
@@ -782,6 +1286,91 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
     api.log(`mesh: 信封 ${env.envelope_id} 已派本地工单 ${ticketId}(hop=${hop})`);
   };
 
+  /** fn 执行预算定时器:超时返回哨兵;定时器纳入 fnTimers,onStop 全清。 */
+  const raceBudget = async <T>(p: Promise<T>, ms: number): Promise<T | "timeout"> => {
+    const { promise: gate, resolve } = Promise.withResolvers<"timeout">();
+    const timer = setTimeout(() => resolve("timeout"), ms);
+    fnTimers.add(timer);
+    try {
+      return await Promise.race([p, gate]);
+    } finally {
+      clearTimeout(timer);
+      fnTimers.delete(timer);
+    }
+  };
+
+  /**
+   * issue #18:fn.* 信封委托本机 Runner(api.deps facet 注入),**不自建沙箱**。
+   * 全链 fail-closed + api.log 审计:hop_count 防环 → 能力档 → 本地主权闸 → facet 存在 →
+   * 入站明文密钥 → UTF-8 字节限额 → min(双方) 预算;回执 output/logs/error 一律 api.redact。
+   */
+  const handleFn = async (env: MeshEnvelope): Promise<void> => {
+    const envelopeId = env.envelope_id;
+    const op = env.kind.slice(3) as FnOp;
+    const body = env.body ?? {};
+    const fail = (error: string): void => {
+      api.log(`mesh: fn.${op} 信封 ${envelopeId} 拒绝: ${error}`);
+      api.effect({ kind: "fn_result", payload: { envelope_id: envelopeId, ok: false, error }, once: `fn_result:${envelopeId}` });
+    };
+    // 红线④:hop_count 严格递增且受 max_hops(防环双边界,Hub 起步 1)
+    const hop = asNum(env.hop_count) ?? 0;
+    if (hop < 1 || hop > maxHops) return fail(`hop_count=${hop} 违反 1..${maxHops} 严格递增(fail-closed)`);
+    // 能力档:未通告即不接受(本地策略裁剪面)
+    const cap: RunnerCapability = op === "run" ? "ephemeral" : "deployed";
+    if (!runnerCaps.includes(cap)) return fail(`capability ${cap} not offered (fail-closed)`);
+    // 红线①:本地主权闸,绝不因请求来自主节点而放宽;invoke 只调本地已部署函数不受闸
+    if (op === "run" && !allowRemoteEphemeral) return fail("remote ephemeral disabled (fail-closed)");
+    if ((op === "deploy" || op === "remove") && !allowRemoteDeploy) return fail("remote deploy disabled (fail-closed)");
+    // 本机 Runner 经 api.deps 注入(requires:["l2-runner"]);拿不到 facet 一律 fail-closed,绝不自建沙箱
+    const runner = resolveRunnerFacet(api);
+    if (!runner) return fail('no local runner bound (fail-closed; declare requires ["l2-runner"] and expose provides() via api.deps)');
+    // 红线②:入站明文密钥检测(双端拒收,只回规则名零回显)
+    const rules = detectSecrets(api, JSON.stringify(body));
+    if (rules.length) return fail(`plaintext secret detected (fail-closed): ${rules.join(",")}`);
+    // 红线⑤:UTF-8 字节(Buffer.byteLength)双端限额
+    const specRaw = body.fn;
+    const codeText = op === "deploy" ? asStr(isRecord(specRaw) ? specRaw.code : "") : asStr(body.code);
+    const codeBytes = utf8Bytes(codeText);
+    if (codeText && codeBytes > runnerLimits.maxCodeBytes) return fail(`code ${codeBytes}B exceeds max_code_bytes ${runnerLimits.maxCodeBytes} (fail-closed)`);
+    const payloadBytes = utf8Bytes(JSON.stringify(body));
+    if (payloadBytes > runnerLimits.maxCodeBytes * PAYLOAD_FACTOR) {
+      return fail(`payload ${payloadBytes}B exceeds ${runnerLimits.maxCodeBytes * PAYLOAD_FACTOR}B (fail-closed)`);
+    }
+    // 红线④:超时预算取 min(主节点预算, 从节点上限)
+    const budget = clampNum(asNum(body.timeoutMs) ?? (op === "run" || op === "invoke" ? 10_000 : 30_000), 1, runnerLimits.maxTimeoutMs);
+    const name = asStr(body.name);
+    if ((op === "invoke" || op === "remove") && !FLAT_NAME_RE.test(name)) return fail("fn name 形制非法(fail-closed)");
+    let outcome: FnReceipt;
+    try {
+      if (op === "run") {
+        const code = asStr(body.code);
+        if (!code) return fail("code 必填(fail-closed)");
+        const r = await raceBudget(Promise.resolve(runner.run({ code, args: body.args ?? null, timeoutMs: budget })), budget + FN_SLACK_NODE_MS);
+        outcome = r === "timeout" ? { ok: false, logs: [], error: "runner timeout (fail-closed)" } : redactReceipt(api, r);
+      } else if (op === "deploy") {
+        const parsed = parseFnSpec(specRaw);
+        if (!("spec" in parsed)) return fail(parsed.error);
+        if (!runner.deploy) return fail("local runner lacks deploy facet (fail-closed)");
+        const r = await raceBudget(Promise.resolve(runner.deploy(parsed.spec)), budget + FN_SLACK_NODE_MS);
+        if (r === "timeout") return fail("runner timeout (fail-closed)");
+        outcome = { ok: true, logs: [], result: { id: r.id, version: r.version, ...(r.endpoint ? { endpoint: r.endpoint } : {}) } };
+      } else if (op === "invoke") {
+        if (!runner.invoke) return fail("local runner lacks invoke facet (fail-closed)");
+        const r = await raceBudget(Promise.resolve(runner.invoke(name, body.args ?? null, { timeoutMs: budget })), budget + FN_SLACK_NODE_MS);
+        outcome = r === "timeout" ? { ok: false, logs: [], error: "runner timeout (fail-closed)" } : redactReceipt(api, r);
+      } else {
+        if (!runner.remove) return fail("local runner lacks remove facet (fail-closed)");
+        const r = await raceBudget(Promise.resolve(runner.remove(name)), budget + FN_SLACK_NODE_MS);
+        if (r === "timeout") return fail("runner timeout (fail-closed)");
+        outcome = { ok: true, logs: [] };
+      }
+    } catch (e) {
+      outcome = redactReceipt(api, { ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+    api.log(`mesh: fn.${op} 信封 ${envelopeId} → ${outcome.ok ? "ok" : "fail"}`);
+    api.effect({ kind: "fn_result", payload: { envelope_id: envelopeId, ...outcome }, once: `fn_result:${envelopeId}` });
+  };
+
   const handleEnvelope = async (env: MeshEnvelope): Promise<void> => {
     if (stopped) return;
     if (!env || typeof env.envelope_id !== "string" || !env.envelope_id) return;
@@ -794,6 +1383,8 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
     } else if (env.kind === "mesh_exec") {
       const r = runExec(env.body);
       api.effect({ kind: "mesh_exec_result", payload: { envelope_id: env.envelope_id, ...r }, once: `mesh_exec_result:${env.envelope_id}` });
+    } else if (env.kind === "fn.run" || env.kind === "fn.deploy" || env.kind === "fn.invoke" || env.kind === "fn.remove") {
+      await handleFn(env); // mesh-runner 桥接:委托本机 Runner,回执 fn_result
     } else if (env.kind === "mesh_result") {
       const t = api.redact(asStr(env.body.text) || asStr(env.body.report)).text;
       api.log(`mesh: 信封 ${env.envelope_id} 结果(${asStr(env.body.kind)}): ${t}`);
@@ -931,6 +1522,8 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
   api.onStop(async () => {
     stopped = true;
     for (const s of [...sleepers]) s.done(); // 唤醒主循环以便 await 退出
+    for (const t of [...fnTimers]) clearTimeout(t); // fn 执行预算定时器全清
+    fnTimers.clear();
     streamCtl?.abort(); // 关闭 SSE 连接
     await Promise.race([loopDone, sleep(3000)]); // 有界等待,绝不悬挂
   });

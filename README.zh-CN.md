@@ -63,6 +63,8 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `rss-watch` | `cron` `trigger` `submit` | RSS/Atom/网页订阅监控：增量去重、关键词门控入 trigger 队列、可选知识索引、通知重试不重复触发 |
 | `daily-brief` | `cron` `submit` | 每日简报：日程/待办/邮件/归档聚合，日历缺失优雅降级，脱敏后回执链推送 |
 | `git-sync` | `events` `effect` `submit` `http` | 多平台 issue 派单与状态回写（GitHub/GHE、GitLab、Gitea）：按平台验签、防环、origin 归并幂等 |
+| `local-runner` | `exec` | 本机零部署 L2 Runner（ephemeral+deployed）：受限 Node 子进程/容器双模，安全硬闸 fail-closed |
+| `fn-distill` | `cron` `submit` | 高频流程提炼 `functions/` 草稿交人工审批：绝不自动 deploy、不覆盖已有、密钥闸 fail-closed |
 
 ## 验证状态
 
