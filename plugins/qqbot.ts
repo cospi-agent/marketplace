@@ -1,0 +1,211 @@
+import type { PluginApi } from "@cospi/plugin";
+
+/**
+ * QQ 机器人渠道插件(官方 OpenAPI v2)。
+ * 入站:网关 WebSocket —— C2C_MESSAGE_CREATE 私聊 / GROUP_AT_MESSAGE_CREATE 群@,
+ *      两个事件同属公域 intent GROUP_AND_C2C_EVENT(1<<25)。
+ * 出站:OpenAPI 文本消息;入站 60 分钟内挂 msg_id 被动回复(msg_seq 递增),超窗转主动。
+ * 平台侧:QQ 开放平台建机器人,拿 AppID+AppSecret,开通消息能力(可先用沙箱)。
+ * token_url/api_base/ws_url 可覆盖——CI 用回环 mock 验证完整协议,无需真实账号。
+ */
+interface QqbotConfig {
+  app_id: string;
+  app_secret: string;
+  sandbox?: boolean;
+  api_base?: string;
+  ws_url?: string;
+  token_url?: string;
+  intents?: number;
+  /** user_openid -> 审计用户名;未映射回退 default_user。 */
+  users?: Record<string, string>;
+  default_user?: string;
+}
+
+interface GatewayFrame {
+  op: number;
+  d?: any;
+  s?: number;
+  t?: string;
+}
+
+const TEXT_CHUNK = 1800; // QQ 文本消息有上限,长报告先切块
+const PASSIVE_MS = 55 * 60_000; // 被动回复窗口 60min,留 5min 余量
+
+export default function setup(api: PluginApi, config: QqbotConfig): void {
+  if (!config.app_id || !config.app_secret) throw new Error("qqbot: app_id/app_secret required");
+  const apiBase = (config.api_base ?? (config.sandbox ? "https://sandbox.api.sgroup.qq.com" : "https://api.sgroup.qq.com")).replace(/\/+$/, "");
+  const wsUrl = config.ws_url ?? `${apiBase}/wss`;
+  const tokenUrl = config.token_url ?? "https://bots.qq.com/app/getAppAccessToken";
+  const intents = config.intents ?? 1 << 25; // GROUP_AND_C2C_EVENT:私聊 + 群@
+
+  // —— access token 缓存(expires_in 秒,提前 5min 重取)——
+  let token: { value: string; until: number } | undefined;
+  async function getToken(): Promise<string> {
+    if (token && Date.now() < token.until) return token.value;
+    const res = await fetch(tokenUrl, {
+      signal: AbortSignal.timeout(30_000),
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appId: config.app_id, clientSecret: config.app_secret }),
+    });
+    const data = (await res.json()) as { access_token?: string; expires_in?: string | number };
+    if (!data.access_token) throw new Error(`qqbot token: ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
+    const ttl = Number(data.expires_in ?? 7200) * 1000 - 300_000;
+    token = { value: data.access_token, until: Date.now() + Math.max(60_000, ttl) };
+    return token.value;
+  }
+
+  // —— 出站 ——
+  /** target -> 最近入站消息 id + 时刻,决定被动回复窗口 */
+  const lastInbound = new Map<string, { msgId: string; at: number }>();
+  /** target -> 当前 msg_id 已用 msg_seq(同一被动上下文内递增)*/
+  const msgSeq = new Map<string, number>();
+
+  const ingest = api.channel({
+    name: "qqbot",
+    // openid 是 QQ 唯一人称(c2c/群同一人);翻译结果交中心映射,昵称只做展示归 user 字段。
+    resolveSender: (e) => {
+      const openid = String((e.raw as { openid?: unknown } | undefined)?.openid ?? "");
+      return openid ? { provider: "qq", external_id: openid } : null;
+    },
+    resolveTarget: (t) => {
+      const at = t.indexOf(":");
+      return { kind: t.slice(0, at) === "group" ? "group" : "dm", id: t.slice(at + 1) };
+    },
+    capabilities: ["dm", "group"],
+    async send(target, text) {
+      const at = target.indexOf(":");
+      if (at <= 0) throw new Error(`qqbot: bad target "${target}" (want c2c:<openid>|group:<gid>)`);
+      const kind = target.slice(0, at);
+      const id = target.slice(at + 1);
+      const path = kind === "group" ? `/v2/groups/${id}/messages` : `/v2/users/${id}/messages`;
+      const chunks: string[] = [];
+      for (let i = 0; i < text.length; i += TEXT_CHUNK) chunks.push(text.slice(i, i + TEXT_CHUNK));
+      if (chunks.length === 0) chunks.push("");
+      const inb = lastInbound.get(target);
+      const passive = inb !== undefined && Date.now() - inb.at < PASSIVE_MS;
+      const baseSeq = passive ? (msgSeq.get(target) ?? 0) : 0;
+      for (let i = 0; i < chunks.length; i++) {
+        const body: Record<string, unknown> = { content: chunks[i], msg_type: 0, msg_seq: baseSeq + i + 1 };
+        if (inb !== undefined && passive) body.msg_id = inb.msgId;
+        await post(path, body);
+      }
+      if (passive) {
+        msgSeq.set(target, baseSeq + chunks.length);
+        if (msgSeq.size > 512) msgSeq.delete(msgSeq.keys().next().value as string); // issue#9 P3:Map 上限
+      }
+    },
+  });
+
+  async function post(pathname: string, body: Record<string, unknown>, retried = false): Promise<void> {
+    const tok = await getToken();
+    const res = await fetch(apiBase + pathname, {
+      signal: AbortSignal.timeout(30_000),
+      method: "POST",
+      headers: { authorization: `QQBot ${tok}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if ((res.status === 401 || res.status === 403) && !retried) {
+      token = undefined; // token 失效:弃缓存重试一次
+      return post(pathname, body, true);
+    }
+    if (!res.ok) throw new Error(`qqbot send ${pathname}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  }
+
+  // —— 入站网关 ——
+  let ws: WebSocket | undefined;
+  let sessionId: string | undefined;
+  let lastSeq: number | undefined;
+  let hbTimer: ReturnType<typeof setInterval> | undefined;
+  let backoff = 1000;
+  let stopped = false;
+
+  function connect(): void {
+    if (stopped) return;
+    void (async () => {
+      try {
+        const tok = await getToken();
+        const sock = new WebSocket(wsUrl);
+        ws = sock;
+        sock.onmessage = (ev) => {
+          try {
+            onFrame(sock, tok, JSON.parse(String(ev.data)) as GatewayFrame);
+          } catch (e) {
+            console.error("qqbot frame:", e);
+          }
+        };
+        sock.onclose = () => {
+          stopHeartbeat();
+          scheduleReconnect();
+        };
+        sock.onerror = () => sock.close();
+      } catch (e) {
+        console.error("qqbot connect:", e);
+        scheduleReconnect();
+      }
+    })();
+  }
+  function scheduleReconnect(): void {
+    if (stopped) return;
+    setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 60_000); // 1s→2s→…→60s
+  }
+  function stopHeartbeat(): void {
+    if (hbTimer) clearInterval(hbTimer);
+    hbTimer = undefined;
+  }
+  function startHeartbeat(sock: WebSocket, intervalMs: number): void {
+    stopHeartbeat();
+    hbTimer = setInterval(() => {
+      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ op: 1, d: lastSeq ?? null }));
+    }, intervalMs);
+  }
+  function identifyOrResume(sock: WebSocket, tok: string): void {
+    const d = sessionId
+      ? { token: `QQBot ${tok}`, session_id: sessionId, seq: lastSeq ?? 0 }
+      : { token: `QQBot ${tok}`, intents, shard: [0, 1] };
+    sock.send(JSON.stringify({ op: 2, d }));
+  }
+  function onFrame(sock: WebSocket, tok: string, f: GatewayFrame): void {
+    if (typeof f.s === "number") lastSeq = f.s;
+    if (f.op === 11) {
+      // Hello:按官方节奏心跳 + Identify/Resume
+      startHeartbeat(sock, Number(f.d?.heartbeat_interval ?? 41250));
+      identifyOrResume(sock, tok);
+    } else if (f.op === 0 && f.t === "READY") {
+      sessionId = f.d?.session_id;
+      backoff = 1000;
+      api.log(`gateway ready (session ${sessionId ?? "?"})`);
+    } else if (f.op === 0 && (f.t === "C2C_MESSAGE_CREATE" || f.t === "GROUP_AT_MESSAGE_CREATE")) {
+      void onMessage(f.t, f.d);
+    } else if (f.op === 7) {
+      api.log("gateway asked reconnect");
+      sock.close();
+    } else if (f.op === 9) {
+      token = undefined; // Invalid Session:须重新鉴权
+      sessionId = undefined;
+      sock.close();
+    }
+  }
+
+  async function onMessage(kind: string, d: any): Promise<void> {
+    const openid = String(d?.author?.user_openid ?? "");
+    const raw = String(d?.content ?? "");
+    const text = (kind === "GROUP_AT_MESSAGE_CREATE" ? raw.replace(/<@!\d+>/g, "") : raw).trim();
+    if (!openid || !text) return;
+    const target = kind === "GROUP_AT_MESSAGE_CREATE" ? `group:${String(d?.group_openid ?? "")}` : `c2c:${openid}`;
+    if (target.endsWith(":")) return; // 群事件缺 group_openid:无法回复,丢弃
+    lastInbound.set(target, { msgId: String(d?.id ?? ""), at: Date.now() });
+    if (lastInbound.size > 512) lastInbound.delete(lastInbound.keys().next().value as string); // issue#9 P3:Map 上限
+    msgSeq.delete(target); // 新被动上下文
+    const user = config.users?.[openid] ?? config.default_user ?? "qq-user";
+    await ingest({ target, user, text, raw: { openid } }).catch((e) => console.error("qqbot ingest:", e));
+  }
+
+  connect();
+  api.onStop(() => {
+    stopped = true;
+    stopHeartbeat();
+    ws?.close();
+  });
+}
