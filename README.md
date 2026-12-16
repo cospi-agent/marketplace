@@ -52,6 +52,11 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `sms` | `channel` `http` | SMS (Twilio-compatible): signed inbound webhooks, MessageSid replay dedup, REST outbound, pairing, fully redacted |
 | `x` | `channel` `http` | X/Twitter DMs (API v2): CRC challenge + signed webhooks, event dedup, self-message skip, pairing, redacted outbound |
 
+## Verification Status
+
+- Multi-node plugins (`node-sync`, `agent-mesh`) and `only_on` anti-split-brain gating: **real two-process E2E verified** (independent state dirs, local bare git remote, loopback TCP + real SSE, real `PluginHost`) — 86 assertions, recorded in [`docs/multi-node.md`](docs/multi-node.md); physical two-machine run pending.
+- Channel plugins: **mock-verified only** so far; real-platform acceptance (live bot tokens) pending — runner & runbook land with `docs/e2e-channels.md`.
+
 ## Usage
 
 ```bash

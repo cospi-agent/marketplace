@@ -52,6 +52,11 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `sms` | `channel` `http` | 短信渠道（Twilio 兼容）：入站验签、MessageSid 重放去重、REST 出站、配对认领、全链脱敏 |
 | `x` | `channel` `http` | X/Twitter 私信（API v2）：CRC 挑战 + 签名验签、事件去重、自身消息忽略、配对认领、出站脱敏 |
 
+## 验证状态
+
+- 多机插件（`node-sync`、`agent-mesh`）与 `only_on` 防脑裂门：**真实两进程 E2E 已实测**（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`）——86 断言全绿，记录见 [`docs/multi-node.md`](docs/multi-node.md)；物理两机待补。
+- 渠道插件：**目前仅 mock 验证**，真实平台验收（测试 bot 凭据）待跑——验收器与 runbook 随 `docs/e2e-channels.md` 落地。
+
 ## 使用（用户）
 
 ```bash
