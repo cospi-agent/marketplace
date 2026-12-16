@@ -4,7 +4,7 @@
 //   node tools/validate.mjs --fetch      连 entry 远端一起拉取校验(CI 用)
 //   node tools/validate.mjs --sha <文件>  打印文件 sha256(上架填条目用)
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +15,10 @@ const shaIdx = args.indexOf("--sha");
 // 与 cospi 仓库 packages/plugin/src/manager.ts 的 NAME_RE 保持一致
 const NAME_RE = /^(@[a-z0-9][a-z0-9._-]{0,31}\/)?[a-z0-9][a-z0-9._-]{0,31}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
+// 可选元数据(主仓 loader 忽略,市场侧审计/检索用;目录式插件=plugins/<name>/index.ts + README.md + test.mjs)
+const CATEGORIES = new Set(["automation", "channels", "knowledge", "devtools", "runners"]);
+const CAPS = new Set(["ephemeral", "deployed"]);
+const DIR_LAYOUT_RE = /^plugins\/[^/]+\/index\.ts$/;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
@@ -55,6 +59,17 @@ for (const p of plugins) {
   ok(typeof p.description === "string" && p.description.length > 0, `${tag}: 有 description`, true);
   ok(Array.isArray(p.permissions) && p.permissions.length > 0, `${tag}: permissions 非空(授予清单,装载时硬闸执法)`, true);
   ok(typeof p.author === "string" && p.author.length > 0, `${tag}: 有 author`, true);
+  ok(
+    p.category === undefined || (typeof p.category === "string" && CATEGORIES.has(p.category)),
+    `${tag}: category 合法(可选:${[...CATEGORIES].join("/")})`,
+    true
+  );
+  ok(
+    p.capabilities === undefined ||
+      (Array.isArray(p.capabilities) && p.capabilities.length > 0 && p.capabilities.every((c) => CAPS.has(c))),
+    `${tag}: capabilities 档合法(可选:ephemeral/deployed)`,
+    true
+  );
 
   const hasFile = typeof p.file === "string";
   const hasEntry = typeof p.entry === "string";
@@ -86,6 +101,10 @@ for (const p of plugins) {
     }
   } else if (hasFile) {
     const path = join(root, p.file);
+    if (DIR_LAYOUT_RE.test(p.file)) {
+      ok(existsSync(join(root, p.file.replace(/index\.ts$/, "README.md"))), `${tag}: 目录式插件带 README.md(配置/env:/权限/安全边界)`);
+      ok(existsSync(join(root, p.file.replace(/index\.ts$/, "test.mjs"))), `${tag}: 目录式插件带 test.mjs(零网络,plugins/<name>/test.mjs)`);
+    }
     let bytes;
     try {
       bytes = readFileSync(path);

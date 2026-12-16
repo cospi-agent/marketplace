@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginApi } from "@cospi/plugin";
-import { isSensitivePath } from "@cospi/core";
 
 /**
  * 出口脱敏:归档仓会被推到远端,明文密钥一旦入档=把密钥第二次发出去。只认文本,不认结构。
@@ -69,6 +68,15 @@ function appendByDay(base: string, rows: { ts: string }[][]): void {
  * agent-git 会话归档:cron 把审计流(ticket 全量快照/Router 对话/域事件/用量/worker
  * 会话树)按游标增量导出为 JSON,git commit 到独立仓库(可配 remote 推送)。
  * 只读消费主库——归档器坏掉不影响执行内核;git 历史即审计历史。
+ *
+ * 能力表(声明=使用,装载时硬闸):api.every → "cron";api.log/api.redact/api.stateDir 不需声明。
+ * 市场侧适配(issue#9):@cospi/core 的 isSensitivePath 内联(运行时导入仅限 node: 内置,
+ * 名单与主仓敏感判定唯一真源保持一致,勿另立清单)。
+ *
+ * 登记(plugins.json 条目形状):
+ *   { "module": "<stateDir>/plugins/archive.ts", "name": "archive", "enabled": true,
+ *     "permissions": ["cron"],
+ *     "config": { "interval_s": 900, "remote_url": "env:ARCHIVE_REMOTE_URL", "sessions": true } }
  */
 export default function setup(api: PluginApi, config: ArchiveConfig): void {
   const dir = join(api.stateDir, "archive");
@@ -180,6 +188,31 @@ export default function setup(api: PluginApi, config: ArchiveConfig): void {
       db.close();
     }
   });
+}
+
+/**
+ * 敏感文件判定(内联自 @cospi/core secrets.ts「敏感文件判定唯一真源」issue#42/#44;市场插件
+ * 运行时导入仅限 node: 内置,故随迁内联——名单形态与主仓保持一致,勿在此另立清单)。
+ * 模板类文件名(.env.example 等)按名放行,内容仍由 api.redact 脱敏兜底。
+ */
+const TEMPLATE_CONFIG_NAMES: readonly string[] = [".env.example", ".env.sample", ".env.template"];
+const SENSITIVE_NAME_RES: RegExp[] = [
+  /^\.env(\..+)?$/,
+  /^\.npmrc$/,
+  /^\.netrc$/,
+  /^\.pypirc$/,
+  /\.secret$/,
+  /^principals\.json$/,
+  /^oauth\.json$/,
+  /^credentials\.json$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)$/,
+  /\.(pem|key|p12|pfx|jks|keystore|kdbx)$/,
+  /^cospi\.db(\-.+)?$/,
+];
+function isSensitivePath(rel: string): boolean {
+  const base = rel.replace(/\\/g, "/").split("/").pop() ?? rel;
+  if (TEMPLATE_CONFIG_NAMES.includes(base)) return false;
+  return SENSITIVE_NAME_RES.some((re) => re.test(base));
 }
 
 function readdirSafe(p: string): string[] {

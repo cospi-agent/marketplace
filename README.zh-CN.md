@@ -51,6 +51,13 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `twitch` | `channel` | Twitch 聊天（IRC-over-WebSocket）：匿名/OAuth 登录、频道触发词门控、私信配对认领、PING/PONG + 退避重连 |
 | `sms` | `channel` `http` | 短信渠道（Twilio 兼容）：入站验签、MessageSid 重放去重、REST 出站、配对认领、全链脱敏 |
 | `x` | `channel` `http` | X/Twitter 私信（API v2）：CRC 挑战 + 签名验签、事件去重、自身消息忽略、配对认领、出站脱敏 |
+| `archive` | `cron` | 会话/审计流 git 归档（主仓迁入）：按天增量脱敏落 git 并推远端，游标水位幂等 |
+| `feishu` | `channel` | 飞书渠道（主仓迁入，SDK-free 原生长连接）：pbbp2 帧/分片重组/ACK，线程回复回退 chat，出站脱敏 |
+| `qqbot` | `channel` | QQ 机器人渠道（主仓迁入）：被动回复优先超窗转主动、1800 字切块、token 缓存 |
+| `github-sync` | `events` `effect` `submit` `http` | GitHub issue/事件同步（主仓迁入）：验签、按标派单、冲突裁决、状态幂等回写 |
+| `git-mr` | `effect` | 变更单 MR/PR 多平台（主仓迁入，cospi#61）：GitHub/GitLab/Gitea/纯 Git，422 归并复用 |
+| `github-mr` | `effect` | `git-mr` 兼容别名（主仓迁入）：行为一致，仅缺省 GitHub 语义 |
+| `knowledge-sync` | `knowledge` `cron` | 外部知识源 MCP 同步（主仓迁入）：游标增量、敏感路径跳过、脱敏 upsert |
 
 ## 验证状态
 

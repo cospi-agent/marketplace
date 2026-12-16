@@ -2,15 +2,23 @@ import { execFileSync, spawnSync } from "node:child_process";
 import type { PluginApi } from "@cospi/plugin";
 
 /**
- * Git 托管变更单(MR/PR)多 provider 出站插件(issue #61)。
+ * GitHub 专用适配别名(issue #61/#63,自 cospi 5de9b5c 迁入):实现收口在 git-mr(多 provider)。
+ * 语义:缺省按 GitHub 处理(与旧 github-mr 同形,remote 探测失败不落纯 Git);
+ * 显式 provider/api_base 可切 GitLab/Gitea/纯 Git。与 git-mr 同时启用会撞
+ * create_mr 全局效果的唯一处理器(直接抛错),二选一。
  *
- * - provider 自动识别:cfg.provider 显式 > cfg.api_base 形态 > 托管仓 origin remote URL > 纯 Git。
- *   GitHub.com/GitHub Enterprise(api_base 可配)、GitLab(含自建)、Gitea/Forgejo(API v1)、
- *   纯 Git(无托管 API:只推分支,分支名+摘要经 mr_created 回原渠道)。
- * - head 分支保证:create_mr 消费时若 push_state.pushed!==true,先从 runtime/repos/<repo> 补推
- *   (非强推;token 走 env:/credential helper,绝不进命令行/日志)——推进失败抛回效果队列退避重试。
- * - 422/冲突语义:已有同 head 单→归并复用;缺 head/参数错→带平台返回 message 明确报错,不伪装幂等命中。
- * - 平台 API 只在本插件;core 零平台名零网络。与 github-mr(兼容别名)二选一启用(全局效果唯一处理器)。
+ * 市场侧布局适配(issue#9):主仓此件为 14 行 re-export 别名(`import gitMr from "./git-mr.ts"`);
+ * 市场条目按单文件安装(装载时只落 <name>.ts 一个文件,无兄弟文件可解析),故此处内联
+ * git-mr 的实现(与 plugins/git-mr/index.ts 等价拷贝),行为差异仅 provider 缺省 github。
+ *
+ * 能力表(声明=使用):api.onEffect/api.effect → "effect";api.log/api.stateDir 不需声明。
+ * 市场侧适配:出站文本(title/description/summary)一律 api.redact 后再进网络 body/回执;
+ * 网络面可注入(cfg.fetch,缺省 globalThis.fetch)保零网络测试。
+ *
+ * 登记(plugins.json 条目形状):
+ *   { "module": "<stateDir>/plugins/github-mr.ts", "name": "github-mr", "enabled": true,
+ *     "permissions": ["effect"],
+ *     "config": { "repo": "your-org/your-repo", "base": "main", "token": "env:GITHUB_TOKEN" } }
  */
 
 /** 可注入网络面(测试零网络)。 */
@@ -35,6 +43,8 @@ export interface GitMrConfig {
   /** 注入的网络面;缺省 globalThis.fetch。 */
   fetch?: FetchLike;
 }
+
+export type GitHubMrConfig = GitMrConfig;
 
 type Provider = "github" | "gitlab" | "gitea" | "none";
 
@@ -65,10 +75,13 @@ function apiBaseFor(provider: Provider, origin: string, explicit?: string): stri
   return null;
 }
 
-export default function setup(api: PluginApi, cfg: GitMrConfig): void {
+/** git-mr 主实现(与 plugins/git-mr/index.ts 等价拷贝;别名只改缺省 provider)。 */
+function gitMr(api: PluginApi, cfg: GitMrConfig): void {
   if (!cfg?.repo || !/^[^\s/]+\/[^\s/]+$/.test(cfg.repo)) throw new Error("git-mr: repo 必填(owner/name)");
   const doFetch: FetchLike = cfg.fetch ?? ((u, i) => fetch(u, i));
   const owner = cfg.repo.split("/")[0] ?? "";
+  /** 市场侧出口脱敏(issue#9):出站文本一律过引擎凭据名单,明文密钥不再随变更单第二次出门。 */
+  const scrub = (t: string): string => api.redact(t).text;
 
   /** provider 解析:显式 > api_base > remote(缺省读 runtime/repos/<repo> 的 origin)。 */
   const resolveTarget = (): { provider: Provider; base: string | null } => {
@@ -106,9 +119,9 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
   api.onEffect("create_mr", async (p) => {
     const ticketId = typeof p.ticketId === "string" ? p.ticketId : "";
     const branch = typeof p.branch === "string" ? p.branch : "";
-    const title = typeof p.title === "string" ? p.title : "";
-    const description = typeof p.description === "string" ? p.description : "";
-    const summary = typeof p.summary === "string" ? p.summary : "";
+    const title = scrub(typeof p.title === "string" ? p.title : "");
+    const description = scrub(typeof p.description === "string" ? p.description : "");
+    const summary = scrub(typeof p.summary === "string" ? p.summary : "");
     if (!ticketId || !branch) throw new Error("create_mr: 缺 ticketId/branch(fail-fast)");
     ensurePushed(p.push_state, branch);
     const target = resolveTarget();
@@ -152,7 +165,8 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
       for (const item of arr) {
         if (!item || typeof item !== "object") continue;
         const rec = item as Record<string, unknown>;
-        const headRef = target.provider === "gitlab" ? rec.source_branch : (rec.head as Record<string, unknown> | undefined)?.ref;
+        const head: unknown = rec.head;
+        const headRef = target.provider === "gitlab" ? rec.source_branch : head !== null && typeof head === "object" && "ref" in head ? head.ref : undefined;
         const existingUrl = target.provider === "gitlab" ? rec.web_url : rec.html_url;
         if (headRef === branch && typeof existingUrl === "string") return existingUrl;
       }
@@ -191,4 +205,12 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
     api.effect({ kind: "mr_created", payload: { ticketId, url }, once: `mr_created:${ticketId}` });
     api.log(`变更单已建(${target.provider}): ${url}`);
   });
+}
+
+/**
+ * 别名语义(与旧 github-mr 同形):缺省 provider=github——remote 探测失败也不落纯 Git
+ * (旧配置出站建单不被打空);显式 provider/api_base 仍可切 GitLab/Gitea/纯 Git。
+ */
+export default function setup(api: PluginApi, cfg: GitMrConfig): void {
+  gitMr(api, { provider: "github", ...cfg });
 }

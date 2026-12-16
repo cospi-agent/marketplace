@@ -1,13 +1,40 @@
 import type { PluginApi } from "@cospi/plugin";
 
 /**
- * QQ 机器人渠道插件(官方 OpenAPI v2)。
+ * QQ 机器人渠道插件(官方 OpenAPI v2,自 cospi 5de9b5c 迁入)。
  * 入站:网关 WebSocket —— C2C_MESSAGE_CREATE 私聊 / GROUP_AT_MESSAGE_CREATE 群@,
  *      两个事件同属公域 intent GROUP_AND_C2C_EVENT(1<<25)。
  * 出站:OpenAPI 文本消息;入站 60 分钟内挂 msg_id 被动回复(msg_seq 递增),超窗转主动。
  * 平台侧:QQ 开放平台建机器人,拿 AppID+AppSecret,开通消息能力(可先用沙箱)。
  * token_url/api_base/ws_url 可覆盖——CI 用回环 mock 验证完整协议,无需真实账号。
+ *
+ * 能力表(声明=使用,装载时硬闸):api.channel → "channel";api.log/api.redact/api.onStop 不需声明。
+ * 市场侧适配(issue#9):出站文本一律 api.redact 脱敏后再进网络 body;网络面/WS 面可注入
+ * (cfg.fetch / cfg.ws_factory)保零网络单测;Map≤512 与 onStop 收口不变。
+ *
+ * 登记(plugins.json 条目形状):
+ *   { "module": "<stateDir>/plugins/qqbot.ts", "name": "qqbot", "enabled": true,
+ *     "permissions": ["channel"],
+ *     "config": { "app_id": "env:QQBOT_APP_ID", "app_secret": "env:QQBOT_APP_SECRET",
+ *                 "sandbox": true, "default_user": "qq-user" } }
  */
+
+/** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
+type FetchLike = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
+
+/** 可注入 WebSocket 面(测试零网络):窄结构,缺省 globalThis.WebSocket。 */
+interface WSLike {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onmessage?: ((ev: { data: unknown }) => void) | null;
+  onclose?: (() => void) | null;
+  onerror?: ((e: unknown) => void) | null;
+}
+
 interface QqbotConfig {
   app_id: string;
   app_secret: string;
@@ -19,11 +46,15 @@ interface QqbotConfig {
   /** user_openid -> 审计用户名;未映射回退 default_user。 */
   users?: Record<string, string>;
   default_user?: string;
+  /** 注入的网络面;缺省 globalThis.fetch。 */
+  fetch?: FetchLike;
+  /** 注入的 WebSocket 工厂(测试用);缺省 url => new WebSocket(url)。 */
+  ws_factory?: (url: string) => WSLike;
 }
 
 interface GatewayFrame {
   op: number;
-  d?: any;
+  d?: unknown;
   s?: number;
   t?: string;
 }
@@ -37,12 +68,16 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
   const wsUrl = config.ws_url ?? `${apiBase}/wss`;
   const tokenUrl = config.token_url ?? "https://bots.qq.com/app/getAppAccessToken";
   const intents = config.intents ?? 1 << 25; // GROUP_AND_C2C_EVENT:私聊 + 群@
+  const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
+  const mkWs: (url: string) => WSLike = config.ws_factory ?? ((u) => new WebSocket(u) as unknown as WSLike);
+  /** 市场侧出口脱敏(issue#9):出站文本一律过引擎凭据名单后再出门。 */
+  const scrub = (t: string): string => api.redact(t).text;
 
   // —— access token 缓存(expires_in 秒,提前 5min 重取)——
   let token: { value: string; until: number } | undefined;
   async function getToken(): Promise<string> {
     if (token && Date.now() < token.until) return token.value;
-    const res = await fetch(tokenUrl, {
+    const res = await doFetch(tokenUrl, {
       signal: AbortSignal.timeout(30_000),
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -65,7 +100,8 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
     name: "qqbot",
     // openid 是 QQ 唯一人称(c2c/群同一人);翻译结果交中心映射,昵称只做展示归 user 字段。
     resolveSender: (e) => {
-      const openid = String((e.raw as { openid?: unknown } | undefined)?.openid ?? "");
+      const raw: unknown = e.raw;
+      const openid = raw !== null && typeof raw === "object" && "openid" in raw ? String(raw.openid ?? "") : "";
       return openid ? { provider: "qq", external_id: openid } : null;
     },
     resolveTarget: (t) => {
@@ -79,8 +115,9 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
       const kind = target.slice(0, at);
       const id = target.slice(at + 1);
       const path = kind === "group" ? `/v2/groups/${id}/messages` : `/v2/users/${id}/messages`;
+      const out = scrub(text);
       const chunks: string[] = [];
-      for (let i = 0; i < text.length; i += TEXT_CHUNK) chunks.push(text.slice(i, i + TEXT_CHUNK));
+      for (let i = 0; i < out.length; i += TEXT_CHUNK) chunks.push(out.slice(i, i + TEXT_CHUNK));
       if (chunks.length === 0) chunks.push("");
       const inb = lastInbound.get(target);
       const passive = inb !== undefined && Date.now() - inb.at < PASSIVE_MS;
@@ -99,7 +136,7 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
 
   async function post(pathname: string, body: Record<string, unknown>, retried = false): Promise<void> {
     const tok = await getToken();
-    const res = await fetch(apiBase + pathname, {
+    const res = await doFetch(apiBase + pathname, {
       signal: AbortSignal.timeout(30_000),
       method: "POST",
       headers: { authorization: `QQBot ${tok}`, "content-type": "application/json" },
@@ -113,10 +150,10 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
   }
 
   // —— 入站网关 ——
-  let ws: WebSocket | undefined;
+  let ws: WSLike | undefined;
   let sessionId: string | undefined;
   let lastSeq: number | undefined;
-  let hbTimer: ReturnType<typeof setInterval> | undefined;
+  let hbTimer: NodeJS.Timeout | undefined;
   let backoff = 1000;
   let stopped = false;
 
@@ -125,7 +162,7 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
     void (async () => {
       try {
         const tok = await getToken();
-        const sock = new WebSocket(wsUrl);
+        const sock = mkWs(wsUrl);
         ws = sock;
         sock.onmessage = (ev) => {
           try {
@@ -151,33 +188,34 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
     backoff = Math.min(backoff * 2, 60_000); // 1s→2s→…→60s
   }
   function stopHeartbeat(): void {
-    if (hbTimer) clearInterval(hbTimer);
+    clearInterval(hbTimer);
     hbTimer = undefined;
   }
-  function startHeartbeat(sock: WebSocket, intervalMs: number): void {
+  function startHeartbeat(sock: WSLike, intervalMs: number): void {
     stopHeartbeat();
     hbTimer = setInterval(() => {
       if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ op: 1, d: lastSeq ?? null }));
     }, intervalMs);
   }
-  function identifyOrResume(sock: WebSocket, tok: string): void {
+  function identifyOrResume(sock: WSLike, tok: string): void {
     const d = sessionId
       ? { token: `QQBot ${tok}`, session_id: sessionId, seq: lastSeq ?? 0 }
       : { token: `QQBot ${tok}`, intents, shard: [0, 1] };
     sock.send(JSON.stringify({ op: 2, d }));
   }
-  function onFrame(sock: WebSocket, tok: string, f: GatewayFrame): void {
+  function onFrame(sock: WSLike, tok: string, f: GatewayFrame): void {
+    const fd = f.d !== null && typeof f.d === "object" ? (f.d as Record<string, unknown>) : {};
     if (typeof f.s === "number") lastSeq = f.s;
     if (f.op === 11) {
       // Hello:按官方节奏心跳 + Identify/Resume
-      startHeartbeat(sock, Number(f.d?.heartbeat_interval ?? 41250));
+      startHeartbeat(sock, Number(fd.heartbeat_interval ?? 41250));
       identifyOrResume(sock, tok);
     } else if (f.op === 0 && f.t === "READY") {
-      sessionId = f.d?.session_id;
+      sessionId = typeof fd.session_id === "string" ? fd.session_id : undefined;
       backoff = 1000;
       api.log(`gateway ready (session ${sessionId ?? "?"})`);
     } else if (f.op === 0 && (f.t === "C2C_MESSAGE_CREATE" || f.t === "GROUP_AT_MESSAGE_CREATE")) {
-      void onMessage(f.t, f.d);
+      void onMessage(f.t, fd);
     } else if (f.op === 7) {
       api.log("gateway asked reconnect");
       sock.close();
@@ -188,14 +226,15 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
     }
   }
 
-  async function onMessage(kind: string, d: any): Promise<void> {
-    const openid = String(d?.author?.user_openid ?? "");
-    const raw = String(d?.content ?? "");
+  async function onMessage(kind: string, d: Record<string, unknown>): Promise<void> {
+    const author = d.author !== null && typeof d.author === "object" ? (d.author as Record<string, unknown>) : {};
+    const openid = String(author.user_openid ?? "");
+    const raw = String(d.content ?? "");
     const text = (kind === "GROUP_AT_MESSAGE_CREATE" ? raw.replace(/<@!\d+>/g, "") : raw).trim();
     if (!openid || !text) return;
-    const target = kind === "GROUP_AT_MESSAGE_CREATE" ? `group:${String(d?.group_openid ?? "")}` : `c2c:${openid}`;
+    const target = kind === "GROUP_AT_MESSAGE_CREATE" ? `group:${String(d.group_openid ?? "")}` : `c2c:${openid}`;
     if (target.endsWith(":")) return; // 群事件缺 group_openid:无法回复,丢弃
-    lastInbound.set(target, { msgId: String(d?.id ?? ""), at: Date.now() });
+    lastInbound.set(target, { msgId: String(d.id ?? ""), at: Date.now() });
     if (lastInbound.size > 512) lastInbound.delete(lastInbound.keys().next().value as string); // issue#9 P3:Map 上限
     msgSeq.delete(target); // 新被动上下文
     const user = config.users?.[openid] ?? config.default_user ?? "qq-user";

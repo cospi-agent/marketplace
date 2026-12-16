@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import type { PluginApi } from "@cospi/plugin";
 
 /**
- * GitHub issue 双向同步(§43 / 设计单 04)。
+ * GitHub issue 双向同步(§43 / 设计单 04,自 cospi 5de9b5c 迁入)。
  *
  * 入站(webhook → /v1/plugin/github-sync/webhook):
  *   - 派单:带 dispatch_label(默认 `cospi`)的 issue opened/reopened/labeled → 建票,
@@ -17,7 +17,25 @@ import type { PluginApi } from "@cospi/plugin";
  * 出站(stage.changed 事件 → effects 队列):
  *   github 来源票每次 stage 变化入队一条幂等回写(once=`gh:<ticket>:<stage>`),
  *   handler 发 issue 评论 `cospi:stage:<stage>`;失败退避重试复用原行——重试不重复生效。
+ *
+ * 能力表(声明=使用,装载时硬闸):
+ *   api.onEvent → "events";api.effect/api.onEffect → "effect";
+ *   api.submit/api.findTicket/api.getTicket/api.closeTicket → "submit";api.http → "http"。
+ * 市场侧适配(issue#9):请求体按 async-iterable 读(宿主 http 面契约);网络面可注入(cfg.fetch);
+ * 出站评论 body 一律 api.redact 后再进网络。
+ *
+ * 登记(plugins.json 条目形状):
+ *   { "module": "<stateDir>/plugins/github-sync.ts", "name": "github-sync", "enabled": true,
+ *     "permissions": ["events", "effect", "submit", "http"],
+ *     "config": { "bot_login": "my-cospi-bot", "token": "env:GITHUB_TOKEN",
+ *                 "webhook_secret": "env:GITHUB_WEBHOOK_SECRET", "dispatch_label": "cospi" } }
  */
+
+/** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
+type FetchLike = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 export interface GhConfig {
   base?: string;
@@ -27,6 +45,8 @@ export interface GhConfig {
   user?: string;
   public?: boolean;
   webhook_secret?: string;
+  /** 注入的网络面;缺省 globalThis.fetch。 */
+  fetch?: FetchLike;
 }
 
 export type ConflictVerdict = "ignore" | "close" | "hold_internal" | "settled";
@@ -58,18 +78,18 @@ export function classifyInbound(
   return { kind: "ignore", why: "无派单标记" };
 }
 
-const readBody = (req: IncomingMessage): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (c) => chunks.push(c as Buffer));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
+/** 请求体按宿主 http 面的 async-iterable 契约读全量(IncomingMessage 与测试夹具同形)。 */
+const readBody = async (req: IncomingMessage): Promise<string> => {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(Buffer.from(c));
+  return Buffer.concat(chunks).toString("utf8");
+};
 
-function signatureOk(secret: string, sig: string | undefined, raw: string): boolean {
-  if (!sig?.startsWith("sha256=")) return false;
+function signatureOk(secret: string, sig: string | string[] | undefined, raw: string): boolean {
+  const s = Array.isArray(sig) ? sig[0] : sig;
+  if (!s?.startsWith("sha256=")) return false;
   const want = createHmac("sha256", secret).update(raw).digest("hex");
-  const a = Buffer.from(sig.slice(7), "hex");
+  const a = Buffer.from(s.slice(7), "hex");
   const b = Buffer.from(want, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
 }
@@ -82,12 +102,16 @@ function sendJson(res: ServerResponse, code: number, obj: unknown): void {
 export default function setup(api: PluginApi, cfg: GhConfig): void {
   if (!cfg?.bot_login) throw new Error("github-sync: bot_login required(防回声锚点)");
   const base = cfg.base ?? "https://api.github.com";
+  const doFetch: FetchLike = cfg.fetch ?? ((u, i) => fetch(u, i));
+  /** 市场侧出口脱敏(issue#9):评论 body 一律过引擎凭据名单后再出门。 */
+  const scrub = (t: string): string => api.redact(t).text;
 
   // 出站:github 来源票的 stage 变化 → 幂等回写评论
   api.onEvent((e) => {
     if (e.type !== "stage.changed" || !e.subject.startsWith("ticket:")) return;
     const ticketId = e.subject.slice(7);
-    const stage = String((e.data as { stage?: string }).stage ?? "");
+    const d: unknown = e.data;
+    const stage = d !== null && typeof d === "object" && "stage" in d && typeof d.stage === "string" ? d.stage : "";
     const t = api.getTicket(ticketId);
     if (!t?.origin?.startsWith("github:")) return;
     const m = /^github:(.+)#(\d+)$/.exec(t.origin);
@@ -102,14 +126,14 @@ export default function setup(api: PluginApi, cfg: GhConfig): void {
   // 刻意设计(低危#10 注记):webhook 挂在 bearer 闸后——仅内网/隧道注入 Authorization 后可达。
   // 直连公网 GitHub 请前置一个注入 Bearer 的小代理(或后续提供 HMAC 自证通道)。
   api.onEffect("gh_writeback", async (p) => {
-    const res = await fetch(`${base}/repos/${p.repo}/issues/${p.issue}/comments`, {
+    const res = await doFetch(`${base}/repos/${p.repo}/issues/${p.issue}/comments`, {
       signal: AbortSignal.timeout(30_000),
       method: "POST",
       headers: {
         "content-type": "application/json",
         ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
       },
-      body: JSON.stringify({ body: p.body }),
+      body: JSON.stringify({ body: scrub(String(p.body ?? "")) }),
     });
     if (!res.ok) throw new Error(`gh comments ${res.status}`);
   });
@@ -120,7 +144,7 @@ export default function setup(api: PluginApi, cfg: GhConfig): void {
     path: "webhook",
     handler: async (req, res) => {
       const raw = await readBody(req);
-      if (cfg.webhook_secret && !signatureOk(cfg.webhook_secret, req.headers["x-hub-signature-256"] as string | undefined, raw)) {
+      if (cfg.webhook_secret && !signatureOk(cfg.webhook_secret, req.headers["x-hub-signature-256"], raw)) {
         sendJson(res, 401, { error: "bad signature" });
         return true;
       }
@@ -154,4 +178,3 @@ export default function setup(api: PluginApi, cfg: GhConfig): void {
     },
   });
 }
-

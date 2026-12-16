@@ -1,0 +1,72 @@
+# archive
+
+agent-git 会话归档:cron 把审计流(ticket 全量快照、Router 对话、域事件、用量台账、worker 会话树)按游标增量导出为 JSON,git commit 到独立归档仓(可配远端推送)。只读消费主库——归档器坏掉不影响执行内核,git 历史即审计历史。自 cospi 主仓 rev `5de9b5c` 迁入。
+
+## 能力与权限
+
+| 权限 | 用到的 api | 理由 |
+| --- | --- | --- |
+| `cron` | `api.every` | 周期归档(缺省 15 分钟一轮) |
+
+`api.log` / `api.redact` / `api.stateDir` 不需声明。声明=使用,最小授权。
+
+## 配置说明(逐项)
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `interval_s` | | 归档周期(秒),缺省 900 |
+| `remote_url` | | 归档仓推送远端(建议登记 `env:ARCHIVE_REMOTE_URL`);缺省=纯本地 git 仓,不推 |
+| `sessions` | | 是否复制 pi worker 会话树(完整 agent transcript),缺省 true |
+
+## 所需 env:VAR
+
+- `env:ARCHIVE_REMOTE_URL` —— 归档仓远端地址(如内网 bare 仓路径或 SSH URL)。不配则归档只落本地。
+
+## 行为契约
+
+- **游标增量**:每张表只导自己的水位——events/usage 按 `rowid`,ticket/router 按 `updated_ts`/`ts` 时间戳,推进写 `<stateDir>/archive-cursor.json`(重启不丢、不重复导)。
+- **幂等**:无新行 → 零新提交;Router 对话按 `(session,seq)` 合并重写(重发同 seq 替换不重复追加);ticket 快照按更新重写;events/usage 按天 JSONL 只追加新行。
+- **归档形态**:`<stateDir>/archive/` 下 `tickets/<id>.json`、`router/<session>.jsonl`、`events/day-*.jsonl`、`usage/day-*.jsonl`、`sessions/<ticket>/`;每轮 `git add -A` + commit(带计数),有 `remote_url` 才 push。
+- 推送失败只记日志(`push failed: …`),commit 与游标照常推进,下轮不重导。
+
+## 安全边界
+
+- **出口脱敏**:归档仓会被推到远端,明文密钥一旦入档=把密钥第二次发出去——所有落盘文本一律 `api.redact`(引擎已知凭据名单:env_kv + 工程 .env,含"不像密钥的短口令")。
+- **敏感路径不入档**:会话树里的 `.env` 系列、`.npmrc`/`.netrc`、`*.secret`、`id_rsa` 等私钥、`*.pem/key/p12`、`cospi.db*` 原始库一律不带出;模板类 `.env.example/.env.sample/.env.template` 按名放行(内容仍脱敏)。名单内联自 `@cospi/core` 敏感判定唯一真源(issue#42),勿另立清单。
+- **二进制两档**:合法 UTF-8 → 整串脱敏后落盘;非 UTF-8 → 扫不出凭据原样带走、扫得出**整份不带出**(宁可少归档,不做二次扩散)。
+- 只读消费主库(`readOnly: true`),不写执行内核任何表。
+
+## 完整可复制配置示例
+
+plugins.json 条目(config 全量,凭据零明文):
+
+```json
+{
+  "module": "<stateDir>/plugins/archive.ts",
+  "name": "archive",
+  "enabled": true,
+  "permissions": ["cron"],
+  "config": {
+    "interval_s": 900,
+    "remote_url": "env:ARCHIVE_REMOTE_URL",
+    "sessions": true
+  }
+}
+```
+
+纯本地归档(不推远端):
+
+```json
+{
+  "module": "<stateDir>/plugins/archive.ts",
+  "name": "archive",
+  "enabled": true,
+  "permissions": ["cron"],
+  "config": { "interval_s": 900, "sessions": true }
+}
+```
+
+## 与主仓行为差异
+
+- `@cospi/core` 的 `isSensitivePath` 内联为本文件内同名单函数(市场插件运行时导入仅限 node: 内置);行为等价。
+- 其余(游标、脱敏、二进制两档、git 归档、push 失败语义)与主仓 `5de9b5c` 一致。

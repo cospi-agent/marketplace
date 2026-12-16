@@ -51,6 +51,13 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `twitch` | `channel` | Twitch chat (IRC-over-WebSocket): anonymous or OAuth login, channel trigger-word gating, whisper pairing, PING/PONG + backoff reconnect |
 | `sms` | `channel` `http` | SMS (Twilio-compatible): signed inbound webhooks, MessageSid replay dedup, REST outbound, pairing, fully redacted |
 | `x` | `channel` `http` | X/Twitter DMs (API v2): CRC challenge + signed webhooks, event dedup, self-message skip, pairing, redacted outbound |
+| `archive` | `cron` | Session/audit-stream git archival (from main repo): daily incremental redacted shards pushed to a remote, cursor-idempotent |
+| `feishu` | `channel` | Feishu channel (from main repo, SDK-free native long-connection): pbbp2 framing, chunk reassembly, thread replies, redacted outbound |
+| `qqbot` | `channel` | QQ bot channel (from main repo): bot WebSocket, passive reply then push fallback, 1800-char chunking, token caching |
+| `github-sync` | `events` `effect` `submit` `http` | GitHub issue/event sync (from main repo): signed webhooks, label dispatch, conflict arbitration, idempotent status write-back |
+| `git-mr` | `effect` | Multi-platform change requests (from main repo, cospi#61): GitHub/GitLab/Gitea/pure-git, reuse-on-422, redacted outbound |
+| `github-mr` | `effect` | Compatible alias of `git-mr` (from main repo): identical behavior, defaults to GitHub semantics |
+| `knowledge-sync` | `knowledge` `cron` | External knowledge sync via MCP stdio (from main repo): cursor increments, sensitive-path skips, redacted upserts |
 
 ## Verification Status
 
