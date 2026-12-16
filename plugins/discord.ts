@@ -67,6 +67,7 @@ const INTENTS = (1 << 9) | (1 << 12) | (1 << 15);
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/discord.ts", "name": "discord", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": ["long-connection", "local-process"], "min_core": "0.3.0",  // Gateway 长连接 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
  *     "config": { "bot_token": "env:DISCORD_BOT_TOKEN", "public_key": "env:DISCORD_PUBLIC_KEY",
  *                 "guild_ids": ["1234567890"], "bot_user_id": "9876543210",
  *                 "allow_users": ["111"], "trigger_words": ["/cospi"],

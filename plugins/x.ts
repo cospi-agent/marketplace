@@ -50,6 +50,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/x.ts", "name": "x", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Account Activity webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "bearer_token": "env:X_BEARER_TOKEN", "webhook_auth_token": "env:X_WEBHOOK_AUTH_TOKEN",
  *                 "account_id": "90001", "allow_users": ["1001"],
  *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }

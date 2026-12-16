@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// marketplace.json 校验门:结构/命名/权限/来源/完整性(sha256)/元数据(category、verified)/README 对账。
+// marketplace.json 校验门:结构/命名/权限/宿主能力声明(requires_host/min_core/transport)/来源/完整性(sha256)/元数据(category、verified)/README 对账。
 //   node tools/validate.mjs              静态检查(file 条目算 sha 比对;entry 条目只查 URL 形)
 //   node tools/validate.mjs --fetch      连 entry 远端一起拉取校验(CI 用)
 //   node tools/validate.mjs --sha <文件>  打印文件 sha256(上架填条目用)
@@ -20,6 +20,13 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 const CATEGORIES = new Set(["channels", "automation", "devtools", "knowledge", "runners", "productivity"]);
 const VERIFIED = new Set(["live", "loopback", "mock"]);
 const CAPS = new Set(["ephemeral", "deployed"]);
+// 宿主能力声明(cospi#75 契约,市场 issue #19):封闭词表仅三项;provides_host 由主仓运行时检测
+// (Node 常驻宿主=三项全量,非 Node=空),不满足=装载显式跳过+告警(跳过≠失败,绝不静默降级)。
+// min_core 对齐主仓 PluginEntry 字段名(数字 x.y.z,core 最小版本);transport 是渠道派生展示字段
+// (webhook=非长连接入站 / long-connection=常驻连接入站),不入词表、不另立机制。
+const HOST_CAPS = new Set(["long-connection", "local-process", "stdio"]);
+const MIN_CORE_RE = /^\d+\.\d+\.\d+$/;
+const TRANSPORTS = new Set(["webhook", "long-connection"]);
 const DIR_LAYOUT_RE = /^plugins\/[^/]+\/index\.ts$/;
 const FLAT_LAYOUT_RE = /^plugins\/[^/]+\.ts$/;
 
@@ -49,6 +56,7 @@ const ok = (c, m, soft = false) => {
 
 const index = JSON.parse(readFileSync(join(root, "marketplace.json"), "utf8"));
 ok(typeof index.name === "string" && index.name.length > 0, `市场名: ${index.name ?? "(缺)"}`);
+ok(typeof index.manifest_version === "number" && index.manifest_version >= 1, `清单格式版本 manifest_version: ${index.manifest_version ?? "(缺)"}`);
 const plugins = Array.isArray(index.plugins) ? index.plugins : [];
 ok(plugins.length > 0, `插件数: ${plugins.length}`);
 
@@ -70,6 +78,15 @@ for (const p of plugins) {
     `${tag}: capabilities 档合法(可选:ephemeral/deployed)`,
     true
   );
+  ok(Array.isArray(p.requires_host) && p.requires_host.every((c) => HOST_CAPS.has(c)), `${tag}: requires_host 必填且全在封闭词表(long-connection/local-process/stdio,可空=edge-ok)`);
+  ok(typeof p.min_core === "string" && MIN_CORE_RE.test(p.min_core), `${tag}: min_core 必填且形如 x.y.z`);
+  const longConn = Array.isArray(p.requires_host) && p.requires_host.includes("long-connection");
+  if (p.category === "channels") {
+    ok(typeof p.transport === "string" && TRANSPORTS.has(p.transport), `${tag}: 渠道必带 transport(webhook|long-connection)`);
+    ok((p.transport === "long-connection") === longConn, `${tag}: transport=long-connection ⇔ requires_host 含 long-connection`);
+  } else {
+    ok(p.transport === undefined, `${tag}: transport 是渠道派生字段,非渠道不带`);
+  }
 
   const hasFile = typeof p.file === "string";
   const hasEntry = typeof p.entry === "string";

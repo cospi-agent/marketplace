@@ -1,6 +1,7 @@
 {
   "name": "cospi plugins",
-  "updated": "2026-12-16",
+  "manifest_version": 1,
+  "updated": "2026-12-17",
   "plugins": [
     {
       "name": "deepwiki",
@@ -10,6 +11,8 @@
       "category": "knowledge",
       "verified": "loopback",
       "permissions": ["submit", "cron"],
+      "requires_host": ["local-process"],
+      "min_core": "0.2.0",
       "file": "plugins/deepwiki.ts",
       "sha256": "c6690ce03c8eb1e9c5fb788199630ffd129c3b0eb4c86d50935f392ef0a28f46"
     },
@@ -21,6 +24,8 @@
       "category": "productivity",
       "verified": "mock",
       "permissions": ["cron"],
+      "requires_host": [],
+      "min_core": "0.2.0",
       "file": "plugins/greeter.ts",
       "sha256": "76690c412ff51d9402018aae229ebbe0c34db269603fb49a245edff8ac4256c8"
     },
@@ -32,6 +37,8 @@
       "category": "productivity",
       "verified": "mock",
       "permissions": ["cron", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/self-review.ts",
       "sha256": "276474929634d8df2b303e6c5c355dd1a1bb6dfe372a05c8aa354908b1c42c1f"
     },
@@ -43,6 +50,8 @@
       "category": "productivity",
       "verified": "mock",
       "permissions": ["events", "cron", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/skill-distill.ts",
       "sha256": "bb47e8e4386f7c9770d8632582618af1c833dff36df0ba8c6e1215db55cc984c"
     },
@@ -54,6 +63,8 @@
       "category": "knowledge",
       "verified": "mock",
       "permissions": ["cron", "knowledge"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/local-notes-sync.ts",
       "sha256": "f5e4a542bb5779ef339f365432307d3ed323502ab4fe21c32581cceab60cddcb"
     },
@@ -65,6 +76,8 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["effect", "http", "events", "trigger"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/approval-im.ts",
       "sha256": "8b23d7c18c9fbd919ad0fdd1af62273dc238292a15933c9dfec86f63666c1c1f"
     },
@@ -76,162 +89,205 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["events", "effect"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/ops-alert.ts",
       "sha256": "97f017c754f80705a9233c1199b2afd6d8a76bcb5412f39a0bea3f5e249d4d3d"
     },
     {
       "name": "custom-channel-bridge",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "企业自有渠道标准化桥接:入站 Webhook 验签(时间戳防重放)后按字段映射 ingest 进标准渠道,出站回调企业 Webhook(超时控制+脱敏),群聊/私聊目标隔离。配置:{name, inbound_secret, outbound_url, outbound_token?, user_field?, text_field?, target_field?, group_field?, timeout_ms?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/custom-channel-bridge.ts",
-      "sha256": "1f8413e76b4683e92dbfcd0acff01a17dc6fea855f840fd766fa65ede59c4406"
+      "sha256": "da8489dcbce29cbe1f0891e2622b350089bd8923037586be4f246c8620f6bd72"
     },
     {
       "name": "telegram",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Telegram 渠道:webhook(secret 验签)/getUpdates 长轮询双模式,陌生人私聊走 claim_code 配对认领,群聊仅 @机器人/触发词响应,出站脱敏。配置:{bot_token, mode?, webhook_secret?, allow_users?, trigger_words?, bot_username?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/telegram.ts",
-      "sha256": "1e89b21f6792dcdc5affc6120feccf722646a4bd5d8f682e4ba81dff9ded5cf1"
+      "sha256": "e62df434f9802aefd188ebe21f4f148b94eda9c3432d82f4231ec9447b3aa2d2"
     },
     {
       "name": "discord",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Discord 渠道:零 SDK Gateway(identify/心跳/MESSAGE_CONTENT Intent),interactions ed25519 验签 + PING,guild_ids 白名单,陌生人配对认领,群聊 mention/触发词过滤,出站脱敏。配置:{bot_token, public_key?, guild_ids?, allow_users?, trigger_words?, bot_user_id?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": ["long-connection", "local-process"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/discord.ts",
-      "sha256": "743df1faaee1d554090af8977c50949e6e0e420b95bc5a94447cc676a6c8c609"
+      "sha256": "2ab0af77cc88f805c5e848d866e45d4ab376caddb9a2b664cd9ddcf299e4759d"
     },
     {
       "name": "slack",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Slack 渠道(Events API):X-Slack-Signature 验签 + 时间窗防重放,url_verification,app_mention/触发词过滤,陌生人配对认领,chat.postMessage 出站脱敏。配置:{bot_token, signing_secret, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/slack.ts",
-      "sha256": "55b00935056dd650f1cfb649defd582b6a9461e30e4c323f903dfae206d6f9b8"
+      "sha256": "9225b614de8acb39041569209104e71da68340a9e168450ef7fa72c0c98e8307"
     },
     {
       "name": "wecom",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "企业微信渠道:回调 AES-256-CBC 解密 + msg_signature 验签(纯 node:crypto),GET echostr 验证回显,群聊/私聊隔离,access_token 缓存,出站脱敏。配置:{corp_id, agent_id, secret, token, encoding_aes_key, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/wecom.ts",
-      "sha256": "0c711d2bba105f2f5d7f6688f7e71ca1c0d658a8389771df72ec5b1a4b908e0a"
+      "sha256": "6bae76fe1655d81edc541e73444151168c1ff3083f5d4366b67d2689514d10f5"
     },
     {
       "name": "matrix",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Matrix 渠道:零 SDK Client-Server API /sync 长轮询(since 游标持久化,重启续拉),joined_member_count 判定 dm/group,mention/触发词门控,陌生人配对认领,出站脱敏。配置:{homeserver, access_token, user_id, filter_room_ids?, sync_interval_s?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["long-connection", "local-process"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/matrix.ts",
-      "sha256": "576ded8db59bd9400f07cf2a70824d7d5b720f4b042d6e759668545c600ffe77"
+      "sha256": "3ffa46660b1105a507a547810f32cf775cd86502af855f20edec2394242cbfcd"
     },
     {
       "name": "signal",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Signal 渠道:signal-cli JSON-RPC stdio 子进程收发,信封按 sourceNumber/groupId 区分 dm/group,触发词门控,陌生人配对认领,onStop 杀进程干净退出,出站脱敏。配置:{command, args?, account, send_timeout_ms?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["long-connection", "local-process", "stdio"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/signal.ts",
-      "sha256": "709d966a9da89d1df122677b9cd505152d7dd661f4e924eea6011b61f18477f7"
+      "sha256": "ab0adee4aa1c6c375f85b312fea144e711fbc3dfe688fca4ae4c8039a23c95d9"
     },
     {
       "name": "googlechat",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Google Chat 渠道:入站事件 Google 签名 JWT(可注入验签)或 verification_token 兜底,space 白名单 + DM 空间识别,触发词门控,陌生人配对认领,incoming webhook 出站脱敏。配置:{webhook_url?, verification_token?, jwks_url?, space_ids?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/googlechat.ts",
-      "sha256": "5fa4837a0a9803613e21449a4f737241b2eb6ae0611acff40088ffde9c015f23"
+      "sha256": "93dadf4de9f38474c8fcc8d84eb916eea599cf4fefb41595b735be499c4af646"
     },
     {
       "name": "msteams",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Microsoft Teams 渠道(Bot Framework):入站 JWT 验签(可注入),conversation 群/私区分 + <at> mention 剥词,陌生人配对认领,OAuth token 缓存 + REST 出站脱敏。配置:{app_id, app_password, tenant_id?, api_base?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/msteams.ts",
-      "sha256": "7a84f5989042a2cbc32985f4f42cf9237fd0064acc8ac5878b185b9929c64ece"
+      "sha256": "9634c9b6f376fd08b4f378c2cd3b3089c5c5a9a802e23c099df863d519fbd467"
     },
     {
       "name": "whatsapp",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "WhatsApp 渠道(官方 Business Cloud API):webhook verify_token 回显 + X-Hub-Signature-256 验签,message id 重放去重,陌生人配对认领,群聊触发词门控,Graph API 出站脱敏。配置:{phone_number_id, token, verify_token, app_secret?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/whatsapp.ts",
-      "sha256": "f5238cab17dd7dd209baa57eaed7a8934b431810b2c674fb0e18723400f08eda"
+      "sha256": "3766abfcbec0b662632f623697b2cdf620dda902e6ab4dcd9bcd57dddfb9cd70"
     },
     {
       "name": "imessage",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "iMessage 渠道(macOS 本地):chat.db 只读增量轮询(ROWID 游标落文件,首拍只取最新一条),chat.guid 派生 dm/group,触发词门控,陌生人配对认领,osascript 出站脱敏。配置:{db_path?, outbox_interval_s?, send_command?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/imessage.ts",
-      "sha256": "5b6af78e3506638ec75137adf945f1c3ded5c9849ad6016940945813fd0b8077"
+      "sha256": "5c896165eedcd97480032a3232b917910a63643f704d23fa8e2834a56e876f6f"
     },
     {
       "name": "line",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "LINE 渠道:X-Line-Signature 验签,60s 被动 replyToken 优先/超窗 push,message id 重放去重,陌生人配对认领,群聊触发词门控,出站脱敏。配置:{channel_secret, channel_access_token, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/line.ts",
-      "sha256": "edffe8d2c17c9ec4320300f4f5e680e6e11ed194fde7c803781b78217cefffb4"
+      "sha256": "0e30b9e582723a552796fdde143db61116ff96c360dbb07b78af2f4020584bad"
     },
     {
       "name": "mattermost",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Mattermost 渠道:Outgoing Webhook token 验证(未配一律 401 不裸奔),team_id 旁证防串团队,post_id 重放去重,陌生人配对认领,REST 出站脱敏。配置:{server_url, bot_token?, outgoing_token?, team_id?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/mattermost.ts",
-      "sha256": "94540ebebacfa8373379613ce364ee7767d5de22776590787725a30b36e15864"
+      "sha256": "48a9cc771aaf26d854ca7ade4abd6c88d9988ab0b387f1eeda472a1ad82cf1cb"
     },
     {
       "name": "node-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "多机同步与公共工具分发:personal 模式 Git 分支合并(冲突 merge --abort 保留双分支并开冲突工单,绝不静默覆盖),team-overlay 模式白名单只读下发(managed.json 哈希保护用户改动),按节点分片 JSONL 事实经 api.sync 幂等导入,安全红线 cospi.db/.env/daemon.secret 永不入库。配置:{mode, remote, main_branch?, interval_s?, sync_facts?, overlay_paths?, alias?, token?}",
       "author": "cospi",
       "category": "automation",
       "verified": "loopback",
       "permissions": ["cron", "sync", "submit", "events", "knowledge"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
       "file": "plugins/node-sync.ts",
-      "sha256": "c896a34a2c6c808906510e937735217b7ab95d9a4dd5d2d2ca26f76d35c4bce8"
+      "sha256": "350465aaf9cbee4c41ce7e266351059e5bd27421022a4035df6a01afcbc8b164"
     },
     {
       "name": "agent-mesh-hub",
@@ -241,6 +297,8 @@
       "category": "automation",
       "verified": "loopback",
       "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/agent-mesh.ts",
       "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
@@ -252,85 +310,107 @@
       "category": "automation",
       "verified": "loopback",
       "permissions": ["submit", "effect", "events", "cron"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/agent-mesh.ts",
       "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
     {
       "name": "wechat",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "微信消息渠道(微信公众平台订阅号/服务号会话):回调 msg_signature 验签 + AES 解密(appid 尾校验),MsgId 去重 ingest dm:<openid>,subscribe 事件认领/欢迎,被动回复(5s 加密 XML)/客服消息(48h 窗口,45015 明确抛错)双出站模式,陌生人 claim_code 配对认领,全链脱敏。配置:{app_id, secret, token, encoding_aes_key, reply_mode?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/wechat.ts",
-      "sha256": "b5177eabce194a17e3b4c3fd531ace7bc16cadd19ef2782e2657431745179bce"
+      "sha256": "ba54e48ab396b5ca8ed863f1b771a9be80ed5ec18bbbb8b8119f0dd995063a8c"
     },
     {
       "name": "twitch",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Twitch 渠道(官方 IRC-over-WebSocket 聊天):匿名 justinfan 或 OAuth 登录,PRIVMSG 频道消息触发词门控、WHISPER 私信配对认领,PING/PONG + 断线指数退避重连,出站脱敏;匿名模式禁发消息。配置:{channels, nick?, oauth_token?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["long-connection", "local-process"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/twitch.ts",
-      "sha256": "84465686419a0bb0fad02a7953c70bec2c820cc2cf92a6037980212cdfb82504"
+      "sha256": "0fc4e22e362051d6253d5e14d6a881515a88d03804f3903039fed5b9454abb53"
     },
     {
       "name": "sms",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "短信渠道(Twilio 兼容):入站 X-Twilio-Signature(HMAC-SHA1)验签 + MessageSid 重放去重,出站 Messages.json REST(Basic 鉴权),回复走 REST 不用 TwiML,陌生人 claim_code 配对认领,全链脱敏。配置:{account_sid, auth_token, from_number, api_base?, allow_users?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/sms.ts",
-      "sha256": "3cf961b02ef1fc80e55e33995b67736309c34e816f40ed5ebf8addc231321739"
+      "sha256": "e2ff8bd1db8bf2658b677efcbbf977a0019a5ba2ecbbb82501ffea1bea764891"
     },
     {
       "name": "x",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "X/Twitter 渠道(API v2 私信):Account Activity CRC 挑战(HMAC-SHA256)+ webhook 签名验签,direct_message_events 去重 ingest(自身消息忽略),DM send 出站脱敏,陌生人 claim_code 配对认领。配置:{bearer_token, webhook_auth_token, api_base?, account_id?, allow_users?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
+      "transport": "webhook",
       "file": "plugins/x.ts",
-      "sha256": "169ee5008cd39dfc4f07c1126d57ea7d6991e459c1fcd888c593828a9e40ea7c"
+      "sha256": "df3a35ab1e6fdb25c6b7c1f13917eddcf62856edca85f9ca4c0f7466fa9b6533"
     },
     {
       "name": "archive",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "会话/审计流 git 归档(主仓迁入):ticket/路由/事件/用量按天增量脱敏落 git 并推远端,游标水位幂等、无新行零提交、sessions 可关。配置:{remote_url, interval_s?, sessions?}",
       "author": "cospi",
       "category": "devtools",
       "verified": "loopback",
       "permissions": ["cron"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
       "file": "plugins/archive/index.ts",
-      "sha256": "f86f60df646359758f823fbf68b03073fd105b0d021df3aa51475221421e1faf"
+      "sha256": "7bc961a048f3e6034904d4b4bf9b3876ef78d80fef92b893c439ac1b1d5f1357"
     },
     {
       "name": "feishu",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "飞书渠道(主仓迁入,SDK-free 原生长连接):pbbp2 帧编解码/分片重组/ACK/心跳,事件 ingest 剥 @_user_NN,线程回复回退 chat,出站脱敏。配置:{app_id, app_secret, users?, default_user?, domain?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["long-connection", "local-process"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
-      "sha256": "d92a9c32e2b6b0e2401a1028eadc869dc498e56c06bc31aca96f54d038a3d9a4"
+      "sha256": "64f044be932dfa22b17adc0d770aa3edf989eecdf643834a8cfb707219ff784c"
     },
     {
       "name": "qqbot",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "QQ 机器人渠道(主仓迁入):机器人 WebSocket(Hello/Identify/心跳),被动回复优先超窗转主动、1800 字切块、token 缓存,群剥 mention。配置:{app_id, app_secret, sandbox?, users?, default_user?, intents?}",
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
       "permissions": ["channel"],
+      "requires_host": ["long-connection", "local-process"],
+      "min_core": "0.3.0",
+      "transport": "long-connection",
       "file": "plugins/qqbot/index.ts",
-      "sha256": "8a6da91450e155f6d510f85b74d79a473f61f9cd409de97adaa92918b39712bf"
+      "sha256": "79aa916d14b052ce354188b62ab7cefbad8789fca04937aac9d9d8f7507710bd"
     },
     {
       "name": "github-sync",
@@ -340,6 +420,8 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["events", "effect", "submit", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/github-sync/index.ts",
       "sha256": "e52afd07323b545d5683c1de2ea9a9e18e912efff1a5a79030a9f4b2744abeb0"
     },
@@ -351,6 +433,8 @@
       "category": "devtools",
       "verified": "loopback",
       "permissions": ["effect"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
       "file": "plugins/git-mr/index.ts",
       "sha256": "742e3c262fdb61260975358d1e15f7e36d83e5341235cdc622d5fe1d9245c3b9"
     },
@@ -362,6 +446,8 @@
       "category": "devtools",
       "verified": "loopback",
       "permissions": ["effect"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
       "file": "plugins/github-mr/index.ts",
       "sha256": "877389db8f28ff25a89fbaf551f11732d2802a6a6a5ee9bbeafc3e6873b94d7d"
     },
@@ -373,6 +459,8 @@
       "category": "knowledge",
       "verified": "mock",
       "permissions": ["knowledge", "cron"],
+      "requires_host": ["local-process", "stdio"],
+      "min_core": "0.3.0",
       "file": "plugins/knowledge-sync/index.ts",
       "sha256": "e214c1de7c2f4dac9a83668edeb7728c5199e1f67e57314221a0761073b5428f"
     },
@@ -385,6 +473,8 @@
       "verified": "mock",
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
+      "requires_host": [],
+      "min_core": "0.2.0",
       "file": "plugins/opencompute-runner/index.ts",
       "sha256": "20b087c7e72a32bceef2a7fb6c50f5ca6ef625039ff8774e15ba9a0d0b5fec72"
     },
@@ -397,6 +487,8 @@
       "verified": "mock",
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
+      "requires_host": [],
+      "min_core": "0.2.0",
       "file": "plugins/cloudflare-runner/index.ts",
       "sha256": "77c8cb039492b19d6aac6f9f88ae0b3fc0444e1d195168bdbe44681c94605bdc"
     },
@@ -408,6 +500,8 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["cron", "trigger", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/rss-watch/index.ts",
       "sha256": "44d955f52eaa36789bfd8e7f4a740a462e8551d55ad0e378b5f96d5ab4243280"
     },
@@ -419,6 +513,8 @@
       "category": "productivity",
       "verified": "mock",
       "permissions": ["cron", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/daily-brief/index.ts",
       "sha256": "75a18a6cc4d348525e87a2e866463ef51de58fd73e17c3db1a9377ab1408dc8a"
     },
@@ -430,6 +526,8 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["events", "effect", "submit", "http"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/git-sync/index.ts",
       "sha256": "c6608c48c25b73cc9ac2303825ce8c12767ba94c55fa4a7ca5736605cdca2fdc"
     },
@@ -442,6 +540,8 @@
       "verified": "loopback",
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
+      "requires_host": ["local-process"],
+      "min_core": "0.3.0",
       "file": "plugins/local-runner/index.ts",
       "sha256": "a9fd4af3e9968e636354771dee7fced5467fa188a25a932ae2de5d035bb709ef"
     },
@@ -453,6 +553,8 @@
       "category": "automation",
       "verified": "loopback",
       "permissions": ["cron", "submit"],
+      "requires_host": [],
+      "min_core": "0.3.0",
       "file": "plugins/fn-distill/index.ts",
       "sha256": "c4f295164c05cab45a228f9fe29e9a91480b64aec063f69af3d3fa624f9f5f38"
     }

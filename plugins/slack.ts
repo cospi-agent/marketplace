@@ -46,6 +46,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/slack.ts", "name": "slack", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Events API webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "bot_token": "env:SLACK_BOT_TOKEN", "signing_secret": "env:SLACK_SIGNING_SECRET",
  *                 "allow_users": ["U123"], "trigger_words": ["/cospi"],
  *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }

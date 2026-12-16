@@ -20,6 +20,7 @@ import type { PluginApi } from "@cospi/plugin";
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/feishu.ts", "name": "feishu", "enabled": true,
  *     "permissions": ["channel"],
+ *     "requires_host": ["long-connection", "local-process"], "min_core": "0.3.0",  // 飞书长连接 + 常驻桥接进程(cospi#75 §2,桥接口径见 README);市场清单 transport=long-connection
  *     "config": { "app_id": "env:FEISHU_APP_ID", "app_secret": "env:FEISHU_APP_SECRET",
  *                 "default_user": "im-user" } }
  */

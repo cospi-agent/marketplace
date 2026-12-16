@@ -60,6 +60,7 @@ const REPLY_WINDOW_MS = 60_000;
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/line.ts", "name": "line", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Messaging API webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "channel_secret": "env:LINE_CHANNEL_SECRET",
  *                 "channel_access_token": "env:LINE_CHANNEL_ACCESS_TOKEN",
  *                 "allow_users": ["U1234abcd"], "trigger_words": ["/cospi"],

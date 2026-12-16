@@ -9,8 +9,10 @@ import type { PluginApi } from "@cospi/plugin";
  * node-sync —— 多机同步与公共工具分发插件(市场 issue #4;内核多机原语 cospi#52)。
  *
  * 定位:一台机器一个节点(身份取 api.node),三层同步:
- *   1. 资产与配置层:personal 模式按 git 分支汇聚(primary 守 main、卫星守 device/<node_id>);
- *      team-overlay 模式从只读远端按 overlay_paths 白名单下发公共工具(skills/、workflows/…);
+ *   1. 声明面(skills/hooks/workflows/config,cospi#76 同步层):**版本对象传输**——manifest + blob,
+ *      按摘要取、验 hash 落位;team-overlay 模式按 overlay_paths 白名单下发公共工具(skills/、workflows/…),
+ *      personal 模式的 git 分支汇聚是**开发域工具形态**(过渡期保留、零回归;Git 分支同步退回开发域,
+ *      不进运行时同步语义,内容 provider 可插拔:git 对象库/对象库/R2/本地目录同构);
  *   2. 运行事实层:api.sync.exportDelta 的增量事实按节点分片只追加 JSONL(sync/nodes/<node_id>/YYYY-MM-DD.jsonl),
  *      借 Git 层零冲突汇聚,拉回后 api.sync.importRecords 幂等导入 + 归档/笔记类事实进 wiki 索引;
  *   3. 事件面:api.onEvent 订 stage.changed(终态票)/asset.drift,触发一次 30s 节流后的即时同步(不等 cron)。
@@ -18,11 +20,16 @@ import type { PluginApi } from "@cospi/plugin";
  * 登记(市场安装器会自动写进 <stateDir>/plugins.json;手装照抄):
  *   { "module": "<stateDir>/plugins/node-sync.ts", "name": "node-sync", "enabled": true,
  *     "permissions": ["cron", "sync", "submit", "events", "knowledge"],
+ *     "requires_host": ["local-process"], "min_core": "0.3.0",  // git 子进程(过渡期;声明面全量转版本对象 provider 后清零、转 edge-ok);市场清单无 transport(非渠道)
  *     "config": { "mode": "personal", "remote": "git@example.com:me/devices.git",
  *                 "main_branch": "main", "interval_s": 300, "sync_facts": true,
  *                 "overlay_paths": ["skills/", "workflows/"], "alias": "worker", "token": "env:GIT_TOKEN" } }
  *
  * 关键设计与不变量:
+ * - 契约口径(cospi#76):声明面=版本对象传输(manifest + blob,按摘要取、验 hash 落位,内容取用
+ *   fetch(digest) → verify(hash) → materialize 同构;provider 可插拔,Git 只是内容 provider 之一,
+ *   不进运行时语义);事实面 api.sync.* 原语与「received≠deployed」(sync_record 只记已收到,
+ *   生效另记部署面)分离语义不变。Git 分支同步退回开发域工具(personal 形态零回归保留)。
  * - 装载 fail-fast:api.node / api.sync 任一缺失即抛(需要内核多机原语,见 cospi#52),不做静默降级;
  *   config.mode / config.remote 缺失同样即抛。节点身份兼容两种真源形状(内核 NodeIdentity {id,role} 与
  *   issue 契约稿 {node_id,role});游标/导入结果同样双形状归一,协议细节只在 requirePrimitives 一处收口。
@@ -521,7 +528,7 @@ export default function setup(api: PluginApi, config: NodeSyncConfig): void {
     }
   };
 
-  // ── 资产层 team-overlay:只读下发 + managed.json 哈希保护 ───────────────────────
+  // ── 声明面 team-overlay:版本对象传输(manifest + blob)+ managed.json 哈希保护 ────
   interface ManagedRecord {
     files: Record<string, string>;
     rest: Record<string, unknown>;
@@ -573,11 +580,20 @@ export default function setup(api: PluginApi, config: NodeSyncConfig): void {
       api.log("node-sync: overlay 远端拉取失败(离线或只读源不可达),本轮跳过下发");
       return;
     }
-    const names = (tryGit(["ls-tree", "-r", "--name-only", ref, "--", ...overlayPaths], { gitDir: cache }) ?? "")
-      .split("\n").map((s) => s.trim()).filter(Boolean);
+    // 版本对象传输(cospi#76 同步层):远端 ref 的树 = 声明面版本清单(path/尺寸/对象寻址),
+    // 逐条取回内容、验 sha256 摘要后落位——内容取用 fetch(digest) → verify(hash) → materialize 同构,
+    // managed 基线即摘要账(下轮按摘要比对)。git 对象库只是内容 provider 之一(对象库/R2/本地目录
+    // 同构可换),git 分支/对象名只作寻址,不进运行时语义。
+    const manifest = (tryGit(["ls-tree", "-r", "-l", ref, "--", ...overlayPaths], { gitDir: cache }) ?? "")
+      .split("\n")
+      .map((line) => {
+        const m = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/.exec(line);
+        return m ? { rel: m[2], size: Number(m[1]) } : null;
+      })
+      .filter((e): e is { rel: string; size: number } => e !== null);
     const managed = readManaged();
     let managedDirty = false;
-    for (const rel of names) {
+    for (const { rel } of manifest) {
       if (!overlayBases.some((base) => rel === base || rel.startsWith(`${base}/`))) continue; // 白名单双保险
       if (rel.startsWith(`${shardRel}/`)) continue; // 自分片绝不被远端覆盖
       const remoteBuf = execFileSync("git", ["--git-dir", cache, "show", `${ref}:${rel}`], {
@@ -587,7 +603,7 @@ export default function setup(api: PluginApi, config: NodeSyncConfig): void {
         timeout: GIT_TIMEOUT_MS,
         env: gitEnv(),
       });
-      const remoteHash = sha256(remoteBuf);
+      const remoteHash = sha256(remoteBuf); // 验 hash:内容摘要即版本对象 digest,落位入 managed 摘要账
       const dest = join(api.stateDir, rel);
       const exists = existsSync(dest);
       const localHash = exists ? sha256(readFileSync(dest)) : "";

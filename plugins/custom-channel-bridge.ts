@@ -9,6 +9,7 @@ import type { PluginApi } from "@cospi/plugin";
  * 登记(市场安装器会自动写进 <stateDir>/plugins.json;手装照抄):
  *   { "module": "<stateDir>/plugins/custom-channel-bridge.ts", "name": "custom-channel-bridge",
  *     "enabled": true, "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(企业 Webhook 短请求入站);市场清单 transport=webhook
  *     "config": {
  *       "name": "acme-im",
  *       "inbound_secret": "env:BRIDGE_INBOUND_SECRET",

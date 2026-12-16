@@ -47,6 +47,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/wechat.ts", "name": "wechat", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(回调 webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "app_id": "env:WECHAT_APP_ID", "app_secret": "env:WECHAT_APP_SECRET",
  *                 "token": "env:WECHAT_CALLBACK_TOKEN", "encoding_aes_key": "env:WECHAT_AES_KEY",
  *                 "reply_mode": "custom", "allow_users": ["openid-xxx"], "trigger_words": [],

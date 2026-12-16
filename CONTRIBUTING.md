@@ -100,6 +100,18 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
 - 同文件多登记档(如 `agent-mesh` 的 hub/node)各自只声明各自模式用到的子集。
 - 凭据类 config 字段(`token`/`secret`/`webhook_secret`/`app_secret` 等)只接受 `env:VAR` 引用,README 的配置表与「所需 env:VAR」逐项写明;装载时解析,变量缺失即失败(fail-closed)。
 
+### 宿主能力声明(`requires_host` / `min_core` / `transport`,cospi#75)
+
+`permissions` 之外每个条目还声明**宿主依赖**(装载闸口径同主仓 `PluginEntry`:`hostGateReason` 按 `requires_host ⊄ provides_host` 或 `core < min_core` → **显式跳过 + 告警**,跳过 ≠ 失败,绝不静默降级放行):
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `requires_host` | ✓ | 宿主能力需求,**封闭词表仅三项**:`long-connection`(常驻连接/流入站:平台 WS 网关、挂起长轮询、常驻 stdio 流)/ `local-process`(起本机进程:git、osascript、signal-cli、本机 runner)/ `stdio`(经本地进程 stdio 流通信)。`[]` = edge-ok,任意运行时可装。`provides_host` 由主仓**运行时检测**(Node 常驻宿主=三项全量,非 Node=空),不是手写死的配置 |
+| `min_core` | ✓ | core 最小版本,数字 `x.y.z`;**按用到的 `api.*` 引入版填**(如 `api.redact` / `api.sync` = `0.3.0`,其余 `0.2.0`)。字段名同主仓 `PluginEntry.min_core` |
+| `transport` | 渠道必填 | 派生展示/过滤字段:`long-connection` ⇔ `requires_host` 含 `long-connection`(常驻连接入站);`webhook` = 其余(平台 HTTP 回调/短轮询/本机短读)。**不入词表、不另立机制**,非渠道条目不带 |
+
+长连接渠道(如 qqbot / feishu / discord / twitch)按 cospi#75 §2 走**可选常驻桥接器**形态(桥接进程持长连接,经 `RemoteChannelAdapter` 契约对接核心),声明 `["long-connection", "local-process"]`,不是禁用;口径见 [plugins/feishu/README.md](./plugins/feishu/README.md)「长连接桥接形态」。
+
 ## 4. 安全红线
 
 逐条自查,任何一条命中即拒(PR 模板里有同样的清单):
@@ -137,6 +149,8 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
      "category": "automation",
      "verified": "mock",
      "permissions": ["cron"],
+     "requires_host": [],
+     "min_core": "0.3.0",
      "file": "plugins/my-plugin/index.ts",
      "sha256": "<node tools/validate.mjs --sha plugins/my-plugin/index.ts 的输出>"
    }
@@ -153,12 +167,15 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
    | `category` | ✓ | 六值枚举:`channels` / `automation` / `devtools` / `knowledge` / `runners` / `productivity`(以 `tools/validate.mjs` 枚举为准) |
    | `verified` | ✓ | 验证等级 `live` / `loopback` / `mock`(见[第 7 节](#7-验证等级live--loopback--mock)) |
    | `permissions` | ✓ | 非空,封闭词表,声明=使用(见[第 3 节](#3-权限最小化声明使用)) |
+   | `requires_host` | ✓ | 宿主能力需求,封闭词表 `long-connection`/`local-process`/`stdio`,`[]`=edge-ok(见[第 3 节](#3-权限最小化声明使用)) |
+   | `min_core` | ✓ | core 最小版本 `x.y.z`,按 `api.*` 引入版填;装载期 `min_core` 闸与 `cospi plugin inspect` 同款口径 |
+   | `transport` | 渠道必填 | 派生展示/过滤字段 `webhook`/`long-connection`,`long-connection` ⇔ `requires_host` 含 `long-connection` |
    | `file` / `entry` | 二选一 | `file` = 仓内相对路径;`entry` = 单文件 `.ts` 的 `http(s)` raw URL(仓外托管) |
    | `sha256` | ✓(`file` 条目) | `entry` 条目强烈建议;不带 = 安装不做完整性校验 |
    | `capabilities` | runner 类必填 | `ephemeral` / `deployed` 能力档 |
    | `pi_extensions` | 可选 | 捆绑运行期扩展 `[{name, file, sha256?}]`;必须在 `permissions` 声明 `pi_extension` |
 
-   `category` / `verified` / `capabilities` 对 cospi 安装器与 loader 是**可选扩展**(忽略不解析,不破坏安装契约),「必填」只在本仓市场校验门层面。
+   `category` / `verified` / `capabilities` / `requires_host` / `min_core` / `transport` 对 cospi 安装器与 loader 是**可选扩展**(忽略不解析,不破坏安装契约),「必填」只在本仓市场校验门层面;手工登记 `plugins.json` 时把 `requires_host` / `min_core` 写进条目(主仓 `PluginEntry` 同名字段),装载闸才会在无对应宿主能力的运行时**显式跳过 + 告警**。索引顶层 `manifest_version` = 清单格式版本(当前 1)。
 5. 同步双语目录:[README.md](./README.md) 与 [README.zh-CN.md](./README.zh-CN.md) 的插件目录表各加一行(名称/权限/验证等级/描述),「验证状态」段按等级补证据。
 6. 本地全绿再提 PR:
 

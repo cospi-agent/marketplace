@@ -62,6 +62,7 @@ function str(v: unknown): string {
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/imessage.ts", "name": "imessage", "enabled": true,
  *     "permissions": ["channel"],
+ *     "requires_host": ["local-process"], "min_core": "0.3.0",  // 本机 Messages 库短读轮询 + osascript 出站;市场清单 transport=webhook(非长连接入站)
  *     "config": { "db_path": "~/Library/Messages/chat.db", "outbox_interval_s": 2,
  *                 "allow_users": ["+8613800000000"], "trigger_words": ["/cospi"],
  *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }

@@ -41,6 +41,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/wecom.ts", "name": "wecom", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(回调 webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "corp_id": "env:WECOM_CORP_ID", "agent_id": "1000002",
  *                 "secret": "env:WECOM_SECRET", "token": "env:WECOM_CALLBACK_TOKEN",
  *                 "encoding_aes_key": "env:WECOM_AES_KEY", "allow_users": ["zhangsan"],

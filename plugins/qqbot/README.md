@@ -36,6 +36,33 @@ QQ 机器人渠道插件(官方 OpenAPI v2):网关 WebSocket 入站(私聊 C2C /
 - **token 缓存**:`expires_in` 内复用(提前 5 分钟重取);出站 401/403 → 弃缓存重取重试一次。
 - **网关生命周期**:op 7(重连指令)关连接走重连;op 9(Invalid Session)弃 token/session 重新鉴权;断线指数退避重连(1s→2s→…→60s);`onStop` 停心跳、关 ws、零悬空句柄。
 
+## 长连接桥接形态(可选,cospi#75 远端适配器契约)
+
+长连接渠道属**可选常驻桥接器**,不是禁用。两种装配形态,契约同一套:
+
+- **本机 daemon 形态(缺省,零回归)**:本插件同进程持 QQ 网关长连接,`api.channel` 返回的 ingest 同进程直入 Router。
+- **独立桥接进程/容器形态**:长连接收发拆为常驻桥接器(桥接进程持网关 WS 长连接),经核心**远端渠道契约**
+  (`@cospi/channel` 的 `RemoteChannelAdapter`)对接,核心侧部署形态(含边缘)不受长连接拖累:
+
+```ts
+// 桥接器在核心侧的登记面(出站:核心投递 → 桥接器收)
+const adapter: RemoteChannelAdapter = {
+  name: "qqbot",
+  endpointUrl: "https://bridge.example.com/send", // HTTP 形;或 serviceBinding: "QQBOT_BRIDGE"(CF Workers 装配代打)
+  auth: { header: "x-cospi-auth", value: "env:BRIDGE_AUTH" }, // 签名/凭据头,桥接器只验签不藏业务
+  resolveTarget: (target) => ({ kind: target.startsWith("group:") ? "group" : "dm", id: target.replace(/^(group|c2c|dm):/, "") }),
+  capabilities: ["dm", "group"],
+};
+```
+
+- **出站契约(核心 → 桥接器)**:`POST endpointUrl`,鉴权头 `auth.header: auth.value`,体为信封
+  `{ target, text, card?, visibility, redacted }`——脱敏与群摘要在投递前已完成,桥接器拿不到未脱敏全文;
+  非 2xx 抛错交渠道重试,不静默吞。`card` 未实现 `sendCard` 时降级纯文本,零回归。
+- **入站契约(桥接器 → 核心)**:桥接器验签 + 无状态身份翻译(`resolveSender`)后调核心 ingest 面
+  (`ChannelBus.ingest(adapterName, target, user, text, identity)`;本机装配即 `api.channel` 返回的 ingest 函数),
+  对话回执经同一出站面回推;`im_notify` 幂等(同派遣不重发、失败释放 claim 重试)与同进程形态一致。
+- `serviceBinding` 形态由 CF Workers 装配代打;本地装配收到 `serviceBinding` 而无 `endpointUrl` = 可行动报错,不静默吞。
+
 ## 安全边界
 
 - 出站文本一律 `api.redact` 过引擎凭据名单后再进网络 body(切块在脱敏之后,密钥不会被切断漏出)。
@@ -53,6 +80,8 @@ plugins.json 条目(config 全量,凭据零明文):
   "name": "qqbot",
   "enabled": true,
   "permissions": ["channel"],
+  "requires_host": ["long-connection", "local-process"],
+  "min_core": "0.3.0",
   "config": {
     "app_id": "env:QQBOT_APP_ID",
     "app_secret": "env:QQBOT_APP_SECRET",
@@ -71,6 +100,8 @@ plugins.json 条目(config 全量,凭据零明文):
   "name": "qqbot",
   "enabled": true,
   "permissions": ["channel"],
+  "requires_host": ["long-connection", "local-process"],
+  "min_core": "0.3.0",
   "config": {
     "app_id": "env:QQBOT_APP_ID",
     "app_secret": "env:QQBOT_APP_SECRET",

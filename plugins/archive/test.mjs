@@ -1,6 +1,8 @@
-// plugins/archive/index.ts 测试:游标/幂等、敏感路径不入档、脱敏、二进制两档、推送失败不炸。
+// plugins/archive/index.ts 测试:游标/幂等、敏感路径不入档、脱敏、二进制两档、推送失败不炸、
+// 版本对象(manifest + objects 非 git provider 可校验)、会话五件套(SessionStore 口径)。
 // 零网络:真本地 sqlite(node:sqlite)+ 真本地 git(含本地 bare 远端),无任何出站。
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,13 +15,15 @@ const SECRET = "arch-probe-secret"; // 脱敏探针(测试造假凭据)
 
 function seedDb(stateDir, { rows = true } = {}) {
   const db = new DatabaseSync(join(stateDir, "cospi.db"));
-  db.exec(`CREATE TABLE ticket (id TEXT PRIMARY KEY, title TEXT, updated_ts TEXT);
+  db.exec(`CREATE TABLE ticket (id TEXT PRIMARY KEY, title TEXT, updated_ts TEXT, asset_sha TEXT, model_alias TEXT, caps TEXT, exec_hint TEXT);
     CREATE TABLE stage_history (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT, stage TEXT, ts TEXT, note TEXT);
     CREATE TABLE router_message (session_id TEXT, seq INTEGER, role TEXT, content TEXT, ts TEXT);
     CREATE TABLE domain_events (ts TEXT, type TEXT, subject TEXT, data TEXT);
-    CREATE TABLE usage_ledger (ts TEXT, model TEXT, tokens INTEGER);`);
+    CREATE TABLE usage_ledger (ts TEXT, model TEXT, tokens INTEGER);
+    CREATE TABLE assignment (id TEXT PRIMARY KEY, ticket_id TEXT, created_ts TEXT);`);
   if (rows) {
-    db.prepare("INSERT INTO ticket VALUES (?,?,?)").run("t1", `标题 ${SECRET}`, "2026-12-01T00:00:00.000Z");
+    db.prepare("INSERT INTO ticket VALUES (?,?,?,?,?,?,?)").run("t1", `标题 ${SECRET}`, "2026-12-01T00:00:00.000Z", "asset-sha-1", "worker", JSON.stringify(["readonly"]), "shell");
+    db.prepare("INSERT INTO assignment VALUES (?,?,?)").run("a1", "t1", "2026-12-01T00:05:00.000Z");
     db.prepare("INSERT INTO stage_history (ticket_id, stage, ts, note) VALUES (?,?,?,?)").run("t1", "ready", "2026-12-01T01:00:00.000Z", "ok");
     db.prepare("INSERT INTO router_message VALUES (?,?,?,?,?)").run("s/1", 1, "user", `问 ${SECRET}`, "2026-12-01T02:00:00.000Z");
     db.prepare("INSERT INTO router_message VALUES (?,?,?,?,?)").run("s/1", 2, "assistant", "答", "2026-12-01T02:00:01.000Z");
@@ -88,6 +92,30 @@ const arc = join(api.stateDir, "archive");
   ok(calls.logs.some((l) => l.includes("skip blob.bin")), "跳过原因记日志");
 }
 {
+  // 版本对象:manifest.json + objects/(内容寻址)——非 git provider 可读可校验
+  const m = JSON.parse(readFileSync(join(arc, "manifest.json"), "utf8"));
+  ok(typeof m.digest === "string" && /^[0-9a-f]{64}$/.test(m.digest) && m.parent === undefined, "manifest.json=最新版本对象清单(首轮无父)");
+  ok(m.entries.some((e) => e.path === "tickets/t1.json") && m.entries.some((e) => e.path === "sessions/t1/session.json"), "manifest 覆盖 ticket 快照与会话五件套");
+  const bad = m.entries.filter((e) => {
+    const obj = join(arc, "objects", e.digest.slice(0, 2), e.digest);
+    return (
+      !existsSync(obj) ||
+      createHash("sha256").update(readFileSync(obj)).digest("hex") !== e.digest ||
+      readFileSync(obj).byteLength !== e.size
+    );
+  });
+  ok(bad.length === 0, `非 git provider 读取校验:objects/ 逐条验 sha256 全对(${m.entries.length} 条)`);
+}
+{
+  // 会话五件套(SessionStore 口径)
+  const five = JSON.parse(readFileSync(join(arc, "sessions", "t1", "session.json"), "utf8"));
+  ok(five.assignment === "a1" && five.checkpoint.generation === 1, "五件套:assignment + 执行代次 generation=1");
+  ok(five.assets === "asset-sha-1" && five.model === "worker", "五件套:当时的资产版本 + 模型配置引用");
+  ok(JSON.stringify(five.tools.caps) === JSON.stringify(["readonly"]), "五件套:工具与权限快照");
+  ok(five.events.some((e) => e.path === "sessions/t1/step1.jsonl" && /^[0-9a-f]{64}$/.test(e.digest)), "五件套:消息及工具调用记录=内容寻址引用");
+  ok(five.checkpoint.assets === "asset-sha-1" && five.checkpoint.model === "worker" && typeof five.checkpoint.ts === "string", "五件套:恢复检查点(assets/model/tools/generation/ts)");
+}
+{
   // 游标 + git 提交 + 推送(本地 bare,零网络)
   const cur = JSON.parse(readFileSync(join(api.stateDir, "archive-cursor.json"), "utf8"));
   ok(cur.event_rowid === 2 && cur.usage_rowid === 1 && typeof cur.ts === "string", "游标水位:events/usage rowid + 时间戳");
@@ -114,6 +142,8 @@ ok(git(arc, "rev-list", "--count", "HEAD") === "1", "无新行重跑 → 零新�
   const ev = readFileSync(join(arc, "events", "day-2999-01-01.jsonl"), "utf8").trim().split("\n");
   ok(ev.length === 1 && JSON.parse(ev[0]).subject === "ticket:t1", "增量事件只落新行(rowid 游标)");
   ok(git(arc, "rev-list", "--count", "HEAD") === "2", "增量一轮 → 第二次 commit");
+  const m2 = JSON.parse(readFileSync(join(arc, "manifest.json"), "utf8"));
+  ok(typeof m2.parent === "string" && existsSync(join(arc, "manifests", `${m2.parent}.json`)), "manifest 父链指上一版(manifests/<digest>.json)");
 }
 
 // ============ sessions: false → 不带会话树 ============

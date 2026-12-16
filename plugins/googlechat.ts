@@ -68,6 +68,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/googlechat.ts", "name": "googlechat", "enabled": true,
  *     "permissions": ["channel", "http"],
+ *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(HTTP app events 短请求入站);市场清单 transport=webhook
  *     "config": { "webhook_url": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=…&token=…",
  *                 "verification_token": "env:GCAM_VERIFY_TOKEN",
  *                 "space_ids": ["spaces/AAA"], "allow_users": ["users/1234"],
