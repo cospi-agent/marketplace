@@ -1,0 +1,28 @@
+# AGENTS.md —— cospi-agent/marketplace 开发契约
+
+> 本文档面向在 `cospi-agent/marketplace` 仓库内工作的 coding agent 与人类贡献者。详细上架流程与字段说明见 `CONTRIBUTING.md`，审阅清单见 `docs/review-checklist.md`。
+
+## 1. 仓库定位与边界
+
+- **职责**：承载 cospi 官方插件市场索引（`marketplace.json`）与除内核内置（`webapp` / `console`）之外的全部插件，包括渠道薄适配器（feishu / qqbot / telegram / slack / wecom 等）、归档、同步、L2 Runner 厂商后端（`mesh-runner` 等）与协作插件（`node-sync` / `agent-mesh`）。
+- **两类合法插件布局**（不做迁移，兼容并存）：
+  - 目录式：`plugins/<name>/index.ts` + `plugins/<name>/README.md` + `plugins/<name>/test.mjs`；
+  - 平铺式：`plugins/<name>.ts` + `test/<name>.mjs`。
+- **渠道插件铁律**：只做验签、无状态身份翻译（`resolveSender` / `resolveTarget`）与消息投递（`ingest` / `send` / `sendCard`）；**禁止藏业务逻辑，禁止私调 LLM**。
+- **零外部凭据入仓**：配置示例一律使用 `"env:VAR"` 引用；外发内容经 `api.redact` 脱敏。
+
+## 2. 索引与安全硬闸（`tools/validate.mjs`）
+
+- 每次新增或修改插件必须同步更新 `marketplace.json` 的 `sha256`、`version`、`permissions`、`category`（`channels | automation | devtools | knowledge | runners | productivity`）与 `verified`（`live | loopback | mock`）。
+- 同步更新 `README.md`（`## Catalog`）与 `README.zh-CN.md`（`## 收录插件`）目录表；`validate.mjs` 会做条目数、名称、`category`、`verified` 四项硬对账。
+- `permissions` 必须最小化声明，装载期由主仓 `PluginHost` 硬闸执法；未声明能力调用即抛错。
+- L2 Runner 插件通过 `capabilities`（`ephemeral` / `deployed`）声明能力档位，遵循主仓平台中立 Runner 协议。
+
+## 3. 提交前必跑验收
+
+```bash
+node tools/validate.mjs                 # 索引 / sha256 / 目录式与平铺式文件 / 中英 README 对账
+node plugins/<name>/test.mjs            # 或 node test/<name>.mjs（必须零网络可跑）
+```
+
+禁止把 `mock` 或 `loopback` 冒标为 `live`；只有经过真实平台端到端验收的插件才可标 `live`。
