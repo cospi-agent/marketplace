@@ -314,6 +314,28 @@
       "permissions": ["knowledge", "cron"],
       "file": "plugins/knowledge-sync/index.ts",
       "sha256": "e214c1de7c2f4dac9a83668edeb7728c5199e1f67e57314221a0761073b5428f"
+    },
+    {
+      "name": "opencompute-runner",
+      "version": "1.0.0",
+      "description": "L2 Runner 插件(OpenCompute 平台,cospi#64 协议):能力档 ephemeral+deployed——health/run 一次性脚本与 deploy/invoke/remove 固化函数全生命周期,Bearer 认证、async 状态轮询、错误透传;安全硬闸 fail-closed(明文密钥/allowHosts/越界拒,凭据不进沙箱);线协议假设见 README。配置:{endpoint, token, mode?, timeout_s?, default_allow_hosts?}",
+      "author": "cospi",
+      "category": "runners",
+      "capabilities": ["ephemeral", "deployed"],
+      "permissions": ["exec"],
+      "file": "plugins/opencompute-runner/index.ts",
+      "sha256": "20b087c7e72a32bceef2a7fb6c50f5ca6ef625039ff8774e15ba9a0d0b5fec72"
+    },
+    {
+      "name": "cloudflare-runner",
+      "version": "1.0.0",
+      "description": "L2 Runner 插件(Cloudflare Workers,主仓 cfworker 迁移升级 + cf/runner 服务端附属目录):能力档 ephemeral+deployed——sync/async 任务与 /functions 固化函数生命周期,D1 行列映射;CF 沙箱真上限硬闸、CAP_HOSTS 白名单、wrangler/D1/R2 部署步骤见 README;token env:COSPI_CF_TOKEN。配置:{base?, token, mode?, timeout_s?, default_allow_hosts?}",
+      "author": "cospi",
+      "category": "runners",
+      "capabilities": ["ephemeral", "deployed"],
+      "permissions": ["exec"],
+      "file": "plugins/cloudflare-runner/index.ts",
+      "sha256": "77c8cb039492b19d6aac6f9f88ae0b3fc0444e1d195168bdbe44681c94605bdc"
     }
   ]
 }

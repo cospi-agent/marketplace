@@ -58,6 +58,8 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `git-mr` | `effect` | 变更单 MR/PR 多平台（主仓迁入，cospi#61）：GitHub/GitLab/Gitea/纯 Git，422 归并复用 |
 | `github-mr` | `effect` | `git-mr` 兼容别名（主仓迁入）：行为一致，仅缺省 GitHub 语义 |
 | `knowledge-sync` | `knowledge` `cron` | 外部知识源 MCP 同步（主仓迁入）：游标增量、敏感路径跳过、脱敏 upsert |
+| `opencompute-runner` | `exec` | L2 Runner（OpenCompute，cospi#64 协议）：ephemeral 执行 + 固化函数生命周期，安全硬闸 fail-closed |
+| `cloudflare-runner` | `exec` | L2 Runner（Cloudflare Workers，cfworker 迁移升级 + cf/runner 服务端附属）：sync/async 任务 + 固化函数生命周期 |
 
 ## 验证状态
 

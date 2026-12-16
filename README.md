@@ -58,6 +58,8 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `git-mr` | `effect` | Multi-platform change requests (from main repo, cospi#61): GitHub/GitLab/Gitea/pure-git, reuse-on-422, redacted outbound |
 | `github-mr` | `effect` | Compatible alias of `git-mr` (from main repo): identical behavior, defaults to GitHub semantics |
 | `knowledge-sync` | `knowledge` `cron` | External knowledge sync via MCP stdio (from main repo): cursor increments, sensitive-path skips, redacted upserts |
+| `opencompute-runner` | `exec` | L2 Runner (OpenCompute, cospi#64 protocol): ephemeral runs + deployed function lifecycle, fail-closed security gates |
+| `cloudflare-runner` | `exec` | L2 Runner (Cloudflare Workers, migrated cfworker + bundled cf/runner service): sync/async tasks + function lifecycle |
 
 ## Verification Status
 
