@@ -197,4 +197,63 @@ for (const [remote, want, authCheck] of [
   rmSync(sandbox, { recursive: true, force: true });
 }
 
+// ---- ⑦ issue #11:本地托管仓短名 p.repo ≠ cfg.repo 远端 slug ----
+{
+  const sandbox = mkdtempSync(join(tmpdir(), "cospi-git-mr-s7-"));
+  const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  const seed = (work, bare) => {
+    mkdirSync(work, { recursive: true });
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+    execFileSync("git", ["init", "-q", "-b", "main", work]);
+    git(work, "config", "user.email", "t@t");
+    git(work, "config", "user.name", "t");
+    writeFileSync(join(work, "f.txt"), "x\n");
+    git(work, "add", "-A");
+    git(work, "commit", "-qm", "seed");
+    git(work, "remote", "add", "origin", bare);
+    git(work, "push", "-q", "origin", "main");
+    git(work, "checkout", "-qb", P.branch);
+    writeFileSync(join(work, "g.txt"), "y\n");
+    git(work, "add", "-A");
+    git(work, "commit", "-qm", "evolve");
+  };
+
+  // 7a:补推按载荷 p.repo 短名定位(runtime/repos/my-app),cfg.repo(org/my-app)目录并不存在
+  const bare = join(sandbox, "bare.git");
+  seed(join(sandbox, "s7", "runtime", "repos", "my-app"), bare);
+  const { api, calls } = makeApi();
+  api.stateDir = join(sandbox, "s7");
+  const { fetch: doFetch } = mockFetch(() => res(200, {}));
+  setup(api, { repo: "org/my-app", remote: "https://git.internal.example/t/p.git", fetch: doFetch });
+  await handler(calls)({ ...P, repo: "my-app", push_state: { pushed: false } });
+  const heads = execFileSync("git", ["ls-remote", bare, `refs/heads/${P.branch}`], { encoding: "utf8" }).trim();
+  ok(heads.includes(`refs/heads/${P.branch}`), "⑦补推按 p.repo 短名定位本地仓(短名≠cfg.repo,head 在远端)");
+  ok(calls.effect.some((e) => e.kind === "mr_created"), "⑦短名定位后闭环回执");
+
+  // 7b:origin 探测同按短名;远端 API 路径仍用 cfg.repo slug
+  const w2 = join(sandbox, "s7b", "runtime", "repos", "my-app");
+  mkdirSync(w2, { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "main", w2]);
+  git(w2, "remote", "add", "origin", "https://gitlab.example/org/my-app.git");
+  const b2 = makeApi();
+  b2.api.stateDir = join(sandbox, "s7b");
+  const f2 = mockFetch((c) => (c.method === "GET" ? res(200, []) : res(201, { iid: 7, web_url: "https://gitlab.example/mr/7" })));
+  setup(b2.api, { repo: "org/my-app", token: "tok", fetch: f2.fetch });
+  await handler(b2.calls)({ ...P, repo: "my-app", push_state: { pushed: true } });
+  const post = f2.calls.find((c) => c.method === "POST");
+  ok(post && post.url.includes(`/projects/${encodeURIComponent("org/my-app")}/merge_requests`), `⑦origin 按短名探测,远端 API 仍用 cfg.repo slug(${String(post?.url).slice(0, 60)})`);
+
+  // 7c:路径穿越防卫:p.repo 非法一律回退 cfg.repo(不逃出 runtime/repos/)
+  const bare3 = join(sandbox, "bare3.git");
+  seed(join(sandbox, "s7c", "runtime", "repos", "org", "my-app"), bare3);
+  const b3 = makeApi();
+  b3.api.stateDir = join(sandbox, "s7c");
+  const f3 = mockFetch(() => res(200, {}));
+  setup(b3.api, { repo: "org/my-app", remote: "https://git.internal.example/t/p.git", fetch: f3.fetch });
+  await handler(b3.calls)({ ...P, repo: "../evil", push_state: { pushed: false } });
+  const h3 = execFileSync("git", ["ls-remote", bare3, `refs/heads/${P.branch}`], { encoding: "utf8" }).trim();
+  ok(h3.includes(`refs/heads/${P.branch}`), "⑦p.repo 路径穿越被拒,回退 cfg.repo 定位(未逃出 runtime/repos/)");
+  rmSync(sandbox, { recursive: true, force: true });
+}
+
 finish();

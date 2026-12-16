@@ -293,7 +293,7 @@
       "category": "devtools",
       "permissions": ["effect"],
       "file": "plugins/git-mr/index.ts",
-      "sha256": "3e1fce0359790ee47e17683334ca86b8769cea0dfe4291101f58126c791b5073"
+      "sha256": "742e3c262fdb61260975358d1e15f7e36d83e5341235cdc622d5fe1d9245c3b9"
     },
     {
       "name": "github-mr",
@@ -303,7 +303,7 @@
       "category": "devtools",
       "permissions": ["effect"],
       "file": "plugins/github-mr/index.ts",
-      "sha256": "6afe723c4ccd6e71933ef35b31b7c3ca6361c5bce78c7f8e799e17bfc990f940"
+      "sha256": "877389db8f28ff25a89fbaf551f11732d2802a6a6a5ee9bbeafc3e6873b94d7d"
     },
     {
       "name": "knowledge-sync",

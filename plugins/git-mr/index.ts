@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
 import type { PluginApi } from "@cospi/plugin";
 
 /**
@@ -82,8 +83,16 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
   /** 市场侧出口脱敏(issue#9):出站文本一律过引擎凭据名单,明文密钥不再随变更单第二次出门。 */
   const scrub = (t: string): string => api.redact(t).text;
 
-  /** provider 解析:显式 > api_base > remote(缺省读 runtime/repos/<repo> 的 origin)。 */
-  const resolveTarget = (): { provider: Provider; base: string | null } => {
+  /** 本地托管仓目录名(issue #11):优先效果载荷 p.repo(repos.json 注册短名,即 runtime/repos/ 下目录名),
+   *  否则 cfg.repo;载荷值必须是扁平短名(防路径穿越逃出 runtime/repos/),非法一律回退 cfg.repo。
+   *  cfg.repo 专用于远端平台 API 路径(owner/name slug),两者不可混用。 */
+  const localRepoOf = (p: { repo?: unknown }): string => {
+    const raw = typeof p.repo === "string" ? p.repo.trim() : "";
+    return raw && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(raw) ? raw : cfg.repo;
+  };
+
+  /** provider 解析:显式 > api_base > remote(缺省读 runtime/repos/<localRepo> 的 origin)。 */
+  const resolveTarget = (localRepo: string): { provider: Provider; base: string | null } => {
     if (cfg.provider && cfg.provider !== "auto") {
       return { provider: cfg.provider, base: apiBaseFor(cfg.provider, cfg.api_base ?? "", cfg.api_base) };
     }
@@ -94,7 +103,7 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
     let remote = cfg.remote ?? "";
     if (!remote) {
       try {
-        remote = execFileSync("git", ["-C", `${api.stateDir}/runtime/repos/${cfg.repo}`, "remote", "get-url", "origin"], { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
+        remote = execFileSync("git", ["-C", join(api.stateDir, "runtime", "repos", localRepo), "remote", "get-url", "origin"], { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
       } catch {
         remote = "";
       }
@@ -104,10 +113,10 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
   };
 
   /** head 保证(issue#61):消费前 head 不在远端就补推;推进失败抛回效果队列(退避重试,分支不丢)。 */
-  const ensurePushed = (pushState: unknown, branch: string): void => {
+  const ensurePushed = (pushState: unknown, branch: string, localRepo: string): void => {
     const st = pushState as { pushed?: boolean } | undefined;
     if (st?.pushed === true) return;
-    const r = spawnSync("git", ["-C", `${api.stateDir}/runtime/repos/${cfg.repo}`, "push", "origin", branch], {
+    const r = spawnSync("git", ["-C", join(api.stateDir, "runtime", "repos", localRepo), "push", "origin", branch], {
       encoding: "utf8",
       timeout: 60_000,
       stdio: ["ignore", "pipe", "pipe"],
@@ -122,8 +131,9 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
     const description = scrub(typeof p.description === "string" ? p.description : "");
     const summary = scrub(typeof p.summary === "string" ? p.summary : "");
     if (!ticketId || !branch) throw new Error("create_mr: 缺 ticketId/branch(fail-fast)");
-    ensurePushed(p.push_state, branch);
-    const target = resolveTarget();
+    const localRepo = localRepoOf(p);
+    ensurePushed(p.push_state, branch, localRepo);
+    const target = resolveTarget(localRepo);
     const targetBase = cfg.base ?? "main";
 
     // 纯 Git 模式(issue#61 内网零依赖闭环):无托管 API——分支已推,分支名+变更摘要经 mr_created 回原渠道。
