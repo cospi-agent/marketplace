@@ -60,6 +60,8 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `knowledge-sync` | `knowledge` `cron` | External knowledge sync via MCP stdio (from main repo): cursor increments, sensitive-path skips, redacted upserts |
 | `opencompute-runner` | `exec` | L2 Runner (OpenCompute, cospi#64 protocol): ephemeral runs + deployed function lifecycle, fail-closed security gates |
 | `cloudflare-runner` | `exec` | L2 Runner (Cloudflare Workers, migrated cfworker + bundled cf/runner service): sync/async tasks + function lifecycle |
+| `rss-watch` | `cron` `trigger` `submit` | RSS/Atom/web feed watching: incremental dedup, keyword-gated trigger enqueue, optional knowledge indexing, notify retry never re-triggers |
+| `daily-brief` | `cron` `submit` | Daily brief: calendar/todos/mail/archive aggregation with graceful degradation, redacted receipt-chain push |
 
 ## Verification Status
 

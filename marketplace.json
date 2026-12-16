@@ -336,6 +336,26 @@
       "permissions": ["exec"],
       "file": "plugins/cloudflare-runner/index.ts",
       "sha256": "77c8cb039492b19d6aac6f9f88ae0b3fc0444e1d195168bdbe44681c94605bdc"
+    },
+    {
+      "name": "rss-watch",
+      "version": "1.0.0",
+      "description": "RSS/Atom/网页订阅监控:定时增量拉取(GUID/link/内容哈希去重,游标幂等),关键词过滤低噪声入 trigger 队列(key 纯哈希),可选知识索引(启用 config.knowledge 时需在本条 permissions 补 knowledge)或回执链推送摘要;仅 http(s)+来源白名单+正文 UTF-8 字节上限+超时,推送失败只重试通知不重复触发。配置:{feeds, interval_s?, max_bytes?, notify?, knowledge?}",
+      "author": "cospi",
+      "category": "automation",
+      "permissions": ["cron", "trigger", "submit"],
+      "file": "plugins/rss-watch/index.ts",
+      "sha256": "44d955f52eaa36789bfd8e7f4a740a462e8551d55ad0e378b5f96d5ab4243280"
+    },
+    {
+      "name": "daily-brief",
+      "version": "1.0.0",
+      "description": "每日简报:cron 固定节拍或 hour 当日幂等,聚合日程(ICS 零依赖解析)/待办(笔记未勾选)/邮件摘要/近期工单进展(<stateDir>/archive/),日历未配置或拉取失败优雅降级为待办+工单汇总,全空产最小简报(skip_when_empty 可跳过),整张过 api.redact 后经回执链推送 <adapter>:<target>。配置:{cron_s?, hour?, channel?, target?, sources?{ics_url?, notes_dir?, mail_dir?}, skip_when_empty?}",
+      "author": "cospi",
+      "category": "productivity",
+      "permissions": ["cron", "submit"],
+      "file": "plugins/daily-brief/index.ts",
+      "sha256": "75a18a6cc4d348525e87a2e866463ef51de58fd73e17c3db1a9377ab1408dc8a"
     }
   ]
 }

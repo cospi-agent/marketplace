@@ -60,6 +60,8 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `knowledge-sync` | `knowledge` `cron` | 外部知识源 MCP 同步（主仓迁入）：游标增量、敏感路径跳过、脱敏 upsert |
 | `opencompute-runner` | `exec` | L2 Runner（OpenCompute，cospi#64 协议）：ephemeral 执行 + 固化函数生命周期，安全硬闸 fail-closed |
 | `cloudflare-runner` | `exec` | L2 Runner（Cloudflare Workers，cfworker 迁移升级 + cf/runner 服务端附属）：sync/async 任务 + 固化函数生命周期 |
+| `rss-watch` | `cron` `trigger` `submit` | RSS/Atom/网页订阅监控：增量去重、关键词门控入 trigger 队列、可选知识索引、通知重试不重复触发 |
+| `daily-brief` | `cron` `submit` | 每日简报：日程/待办/邮件/归档聚合，日历缺失优雅降级，脱敏后回执链推送 |
 
 ## 验证状态
 
