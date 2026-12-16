@@ -48,6 +48,9 @@ tools/validate.mjs        Index & integrity validator (CI required)
 | `agent-mesh-hub` | `http` `effect` `exec` `trigger` `events` `submit` | Master–slave hub (same file as `agent-mesh-node`): signed SSE envelope downlink, tag-routed `remote_exec`, durable dispatch queue, reverse escalation |
 | `agent-mesh-node` | `submit` `effect` `events` `cron` | Master–slave node: NAT-friendly outbound streaming with backlog catch-up, hop-limit/person checks fail-closed, idempotent local tickets, redacted async reports |
 | `wechat` | `channel` `http` | WeChat messaging (official OA conversations): signed+encrypted callbacks, replay dedup, pairing via claim codes, passive/48h-window custom sends, fully redacted |
+| `twitch` | `channel` | Twitch chat (IRC-over-WebSocket): anonymous or OAuth login, channel trigger-word gating, whisper pairing, PING/PONG + backoff reconnect |
+| `sms` | `channel` `http` | SMS (Twilio-compatible): signed inbound webhooks, MessageSid replay dedup, REST outbound, pairing, fully redacted |
+| `x` | `channel` `http` | X/Twitter DMs (API v2): CRC challenge + signed webhooks, event dedup, self-message skip, pairing, redacted outbound |
 
 ## Usage
 

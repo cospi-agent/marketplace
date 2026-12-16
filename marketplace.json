@@ -217,6 +217,33 @@
       "permissions": ["channel", "http"],
       "file": "plugins/wechat.ts",
       "sha256": "b5177eabce194a17e3b4c3fd531ace7bc16cadd19ef2782e2657431745179bce"
+    },
+    {
+      "name": "twitch",
+      "version": "1.0.0",
+      "description": "Twitch 渠道(官方 IRC-over-WebSocket 聊天):匿名 justinfan 或 OAuth 登录,PRIVMSG 频道消息触发词门控、WHISPER 私信配对认领,PING/PONG + 断线指数退避重连,出站脱敏;匿名模式禁发消息。配置:{channels, nick?, oauth_token?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel"],
+      "file": "plugins/twitch.ts",
+      "sha256": "84465686419a0bb0fad02a7953c70bec2c820cc2cf92a6037980212cdfb82504"
+    },
+    {
+      "name": "sms",
+      "version": "1.0.0",
+      "description": "短信渠道(Twilio 兼容):入站 X-Twilio-Signature(HMAC-SHA1)验签 + MessageSid 重放去重,出站 Messages.json REST(Basic 鉴权),回复走 REST 不用 TwiML,陌生人 claim_code 配对认领,全链脱敏。配置:{account_sid, auth_token, from_number, api_base?, allow_users?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/sms.ts",
+      "sha256": "3cf961b02ef1fc80e55e33995b67736309c34e816f40ed5ebf8addc231321739"
+    },
+    {
+      "name": "x",
+      "version": "1.0.0",
+      "description": "X/Twitter 渠道(API v2 私信):Account Activity CRC 挑战(HMAC-SHA256)+ webhook 签名验签,direct_message_events 去重 ingest(自身消息忽略),DM send 出站脱敏,陌生人 claim_code 配对认领。配置:{bearer_token, webhook_auth_token, api_base?, account_id?, allow_users?, daemon_url?, daemon_token?}",
+      "author": "cospi",
+      "permissions": ["channel", "http"],
+      "file": "plugins/x.ts",
+      "sha256": "169ee5008cd39dfc4f07c1126d57ea7d6991e459c1fcd888c593828a9e40ea7c"
     }
   ]
 }
