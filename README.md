@@ -134,6 +134,14 @@ Installed plugins live in `<stateDir>/plugins/` (and bundled pi extensions in `<
 
 Implementation truth lives in [`packages/plugin/src/manager.ts`](https://github.com/cospi-agent/cospi/blob/main/packages/plugin/src/manager.ts).
 
+## Contributing
+
+New plugins and fixes are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for the plugin
+directory layout, permission-minimization rules, security red lines, and listing steps.
+Scaffold from [`templates/plugin`](./templates/plugin/); maintainers review every listing
+against [`docs/review-checklist.md`](./docs/review-checklist.md). For anything beyond small
+fixes, please open a [new-plugin proposal](https://github.com/cospi-agent/marketplace/issues/new?template=new-plugin.yml) first.
+
 ## Publishing
 
 1. Copy [`templates/plugin`](./templates/plugin/) to scaffold a new plugin and mock tests.

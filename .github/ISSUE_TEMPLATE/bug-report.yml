@@ -1,0 +1,52 @@
+name: 问题反馈
+description: 插件行为错误、安装/校验/哈希问题、文档缺口
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        反馈插件行为、安装/哈希校验或文档问题。**安全类问题请用占位符脱敏,勿贴真实密钥/内网地址**;确认是安全漏洞的走私密渠道报告,不开公开 issue。
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 期望行为 vs 实际行为
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 跑了什么命令、关键输出(validate/安装报错原文可贴;哈希前 12 位即可,凭据一律占位)
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: cospi 版本 / Node 版本 / 操作系统
+      placeholder: cospi x.y.z, Node 24, macOS
+  - type: input
+    id: plugin
+    attributes:
+      label: 涉及的插件
+      description: 不涉及具体插件可留空
+      placeholder: git-sync
+  - type: dropdown
+    id: verified
+    attributes:
+      label: 该插件的验证等级(如已知)
+      description: 见 CONTRIBUTING.md 第 7 节;等级低(仅 mock)时的行为差异问题请优先自查验证等级预期
+      options:
+        - 不确定
+        - mock
+        - loopback
+        - live
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 脱敏确认
+      options:
+        - label: 本 issue 不含真实密钥/凭据/内网地址/客户信息(必要处已用占位符)
+          required: true

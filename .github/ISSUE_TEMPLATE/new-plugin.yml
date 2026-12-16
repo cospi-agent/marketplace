@@ -1,0 +1,100 @@
+name: 新插件提案
+description: 提议新增一个官方市场插件——先对齐场景、权限与安全边界,再动手实现
+title: "[plugin] "
+labels: ["plugin-proposal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请读 [CONTRIBUTING.md](https://github.com/cospi-agent/marketplace/blob/main/CONTRIBUTING.md)(目录约定 / 测试流程 / 权限最小化 / 安全红线 / 上架步骤 / 验证等级)。本模板用于讨论草案;就绪后按上架步骤开 PR。
+  - type: input
+    id: name
+    attributes:
+      label: 插件名
+      description: 目录名 = marketplace.json 条目名;小写字母/数字/连字符,如 git-sync
+      placeholder: my-plugin
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: 类别
+      options:
+        - channels
+        - automation
+        - devtools
+        - knowledge
+        - runners
+        - productivity
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 场景与产出
+      description: 解决什么问题、什么时候用、什么时候不用?行为契约长什么样(输入→产出)?
+      placeholder: 定期把工单进展汇总成日报推到渠道;一次性问答不适用。
+    validations:
+      required: true
+  - type: textarea
+    id: perms
+    attributes:
+      label: 权限草案(声明=使用)
+      description: 预估用到哪些 permissions 与对应 api 调用面(逐项写理由;词表见 CONTRIBUTING.md 第 3 节)。能少一项是一项。
+      placeholder: |
+        cron → api.every:定时节拍
+        submit → api.submit:派单建票
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: 配置面草案
+      description: config 字段清单(必填/可选);凭据字段一律 env:VAR 引用,零明文
+      placeholder: |
+        interval_s?: 秒,缺省 3600
+        token: env:MY_PLUGIN_TOKEN(必填)
+    validations:
+      required: true
+  - type: textarea
+    id: dedup
+    attributes:
+      label: 与现有插件的关系
+      description: 对比过哪些在册插件(见 README 目录)?为什么新开而不是扩写?
+    validations:
+      required: true
+  - type: dropdown
+    id: verified
+    attributes:
+      label: 计划验证等级
+      description: 定义见 CONTRIBUTING.md 第 7 节(live=真实平台实测 / loopback=本地回环真跑 / mock=仅零网络单测)
+      options:
+        - mock
+        - loopback
+        - live
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 安全自检
+      description: 全部确认才能进实现阶段;细则见 CONTRIBUTING.md 安全红线
+      options:
+        - label: 零明文凭据:代码/示例/README 凭据只写 env:VAR
+          required: true
+        - label: 无 .env*/私钥/*.secret 等敏感文件
+          required: true
+        - label: 无真实内网域名/IP/客户信息(示例用占位地址)
+          required: true
+        - label: 出站文本/载荷过 api.redact;入站验签 fail-closed
+          required: true
+        - label: 无路径穿越、无符号链接;不受信代码不本地执行
+          required: true
+        - label: 插件不自动写 cospi 主仓(收编是主仓独立流程)
+          required: true
+  - type: checkboxes
+    id: intent
+    attributes:
+      label: 提交意向
+      options:
+        - label: 我愿意实现并提 PR(目录式 plugins/<name>/{index.ts,README.md,test.mjs},validate 全绿 + sha256 + 双语目录同步)

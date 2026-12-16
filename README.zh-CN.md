@@ -134,6 +134,13 @@ cospi plugin remove  <name>                       # 卸载（清理登记、插�
 
 契约实现在 cospi 仓库 [`packages/plugin/src/manager.ts`](https://github.com/cospi-agent/cospi/blob/main/packages/plugin/src/manager.ts)，改那里=改这里。
 
+## 如何贡献
+
+欢迎贡献新插件与修正：目录约定、权限最小化、安全红线与上架步骤见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+从 [`templates/plugin`](./templates/plugin/) 骨架起步，维护者按 [`docs/review-checklist.md`](./docs/review-checklist.md)
+逐项审核。除小修正外，请先开 [新插件提案](https://github.com/cospi-agent/marketplace/issues/new?template=new-plugin.yml)
+对齐场景与权限边界再动手。
+
 ## 上架（作者）
 
 1. 复制 [`templates/plugin`](./templates/plugin/) 写插件（含测试骨架和上架 checklist）。
