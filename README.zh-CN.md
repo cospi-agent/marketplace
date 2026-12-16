@@ -62,6 +62,7 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions；CI 必�
 | `cloudflare-runner` | `exec` | L2 Runner（Cloudflare Workers，cfworker 迁移升级 + cf/runner 服务端附属）：sync/async 任务 + 固化函数生命周期 |
 | `rss-watch` | `cron` `trigger` `submit` | RSS/Atom/网页订阅监控：增量去重、关键词门控入 trigger 队列、可选知识索引、通知重试不重复触发 |
 | `daily-brief` | `cron` `submit` | 每日简报：日程/待办/邮件/归档聚合，日历缺失优雅降级，脱敏后回执链推送 |
+| `git-sync` | `events` `effect` `submit` `http` | 多平台 issue 派单与状态回写（GitHub/GHE、GitLab、Gitea）：按平台验签、防环、origin 归并幂等 |
 
 ## 验证状态
 

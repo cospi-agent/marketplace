@@ -356,6 +356,16 @@
       "permissions": ["cron", "submit"],
       "file": "plugins/daily-brief/index.ts",
       "sha256": "75a18a6cc4d348525e87a2e866463ef51de58fd73e17c3db1a9377ab1408dc8a"
+    },
+    {
+      "name": "git-sync",
+      "version": "1.0.0",
+      "description": "多平台 issue 标签派单与状态回写(GitHub/GHE、GitLab 自建、Gitea/Forgejo):与 git-mr 同款 provider 识别,按平台验签失败 401 零建票,bot_login 自我回写防环,origin 归并幂等去重,stage.changed 经 effect 幂等回写 issue 评论,载荷/出站全脱敏;内网团队闭环补齐。配置:{repo, bot_login, provider?, api_base?, base?, token?, webhook_secret?}",
+      "author": "cospi",
+      "category": "automation",
+      "permissions": ["events", "effect", "submit", "http"],
+      "file": "plugins/git-sync/index.ts",
+      "sha256": "c6608c48c25b73cc9ac2303825ce8c12767ba94c55fa4a7ca5736605cdca2fdc"
     }
   ]
 }
