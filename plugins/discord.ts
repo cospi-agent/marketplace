@@ -21,6 +21,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.4",
   env: [
     { name: "DISCORD_BOT_TOKEN", scope: "private", required: true, secret: true, desc: "Bot Token(Gateway 连接与出站)" },
     { name: "DISCORD_PUBLIC_KEY", scope: "private", required: false, desc: "Developer Portal 应用公钥(interactions 验签,未配一律 401)" },

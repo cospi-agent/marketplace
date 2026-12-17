@@ -19,6 +19,7 @@
 - 宿主能力声明（cospi#75）：每个条目必填 `requires_host`（封闭词表 `long-connection`/`local-process`/`stdio`，`[]`=edge-ok）与 `min_core_version`（core 最小版本 `x.y.z`，按 `api.*` 引入版填）；渠道条目另带 `transport`（`webhook`/`long-connection`，`long-connection` ⇔ `requires_host` 含 `long-connection`）。装载闸 `hostGateReason` 不满足=显式跳过+告警（跳过≠失败，绝不静默降级）；语义与分类判据见 [CONTRIBUTING.md](./CONTRIBUTING.md)「宿主能力声明」。`node-sync`/`archive` 为过渡期 `["local-process"]`（git 子进程），声明面转版本对象 provider 后清零转 edge-ok。
 - L2 Runner 插件通过 `capabilities`（`ephemeral` / `deployed`）声明能力档位，遵循主仓平台中立 Runner 协议。
 - **env 声明**（cospi#101/#22）：凡吃环境变量的条目必须在 `marketplace.json` 的 `env` 节声明（`{name, scope, required, secret, desc}`，desc 写人话、凭据类 `secret: true`），并与插件源 `export const manifest = { env: [...] }` 逐字一致（validate 硬门双向对账，防声明撒谎/防双源漂移）。凭据键一律 `scope: "private"`（`<插件名>:<KEY>` 收口，插件经 `api.env.require/get` 读，config 不写凭据字段）；`shared` 只给真共享键（如 `COSPI_TOKEN`）。键名用户自定的 map 形配置不声明。语义与字段契约见 [CONTRIBUTING.md](./CONTRIBUTING.md)「env 声明」。
+- **版本/平台元数据**（cospi#121/#23）：`version`=变更标识（semver 或内容 hash，同版本=幂等 no-op），与 `manifest_version`（格式版本）词表严格区分；包内 `export const manifest = { version }` 与条目逐字一致（validate 双源硬门）。`platforms`=OS 轴（`win`/`mac`/`ios`/`android` 封闭词表，缺省=全平台省略）。改插件必须同 bump `version`+`sha256`；`changelog` 可选（≤200 字）。
 
 ## 3. 提交前必跑验收
 

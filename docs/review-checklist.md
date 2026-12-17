@@ -28,6 +28,7 @@
 - [ ] `min_core_version` 按 `api.*` 引入版填(数字 `x.y.z`),与登记示例一致
 - [ ] `env` 节与实际消费一致:声明的每个键在代码/README 找得到消费点(`api.env`/`env:NAME` 引用/`process.env`),吃环境变量却零声明 = 打回;`desc` 写人话(禁废话/名字复读);条目 `env` 与插件源 `export const manifest` 逐字一致
 - [ ] 凭据类键 100% `secret: true` 且 `scope: "private"`(经 `api.env` 读、config 不写凭据字段);`required` 只标「缺了完全不可用且 setup 即抛」的键(有兜底/模式相关标 `false`);`shared` 只给真共享键(如 `COSPI_TOKEN`)
+- [ ] `version` 同步 bump 且与包内 `export const manifest = { version }` 逐字一致(变更标识语义,不作兼容性判断;改插件必同 bump `sha256`);`platforms` 按实际 OS 支持标(缺省=全平台省略),`changelog` 摘要 ≤200 字
 
 ## 3. 测试覆盖(零网络)
 

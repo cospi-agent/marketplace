@@ -222,6 +222,9 @@ async function syncOne(api: PluginApi, cfg: SrcConfig, spawnImpl: SpawnLike): Pr
   api.log(`sync ${cfg.name}: +${(payload.docs ?? []).length - skipped} -${(payload.deleted ?? []).length} dropped=${dropped}${skipped ? ` skipped=${skipped}` : ""}${payload.next_cursor ? " cursor→" + payload.next_cursor : ""}`);
 }
 
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, cfg: KnowledgeSyncConfig): void {
   if (!cfg?.sources?.length) throw new Error("knowledge-sync: sources required");
   const spawnImpl: SpawnLike = cfg.spawn ?? spawn;

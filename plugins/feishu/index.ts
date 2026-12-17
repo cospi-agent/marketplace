@@ -45,6 +45,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.4",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },

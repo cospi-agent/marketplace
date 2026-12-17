@@ -64,6 +64,9 @@ function slugOf(tags: string[]): string {
   return [...tags].sort().join("-");
 }
 
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, config: SkillDistillConfig): void {
   const minOccurrences = config?.min_occurrences ?? 3;
   const intervalS = config?.interval_s ?? 3600;

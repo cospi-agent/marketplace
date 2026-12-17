@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "deepwiki",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "cron + git 自拼装:定期 clone/pull 托管仓库,派 worker 生成/更新中文 wiki 到 <stateDir>/wiki/<repo>/;sha 门跳过无变化仓库。配置:{interval_s?, alias?, repos:[{name,url}]}。自 cospi 仓库迁出(6781ba5^)的可选插件。",
       "author": "cospi",
       "category": "knowledge",
@@ -19,11 +19,11 @@
       ],
       "min_core_version": "0.2.0",
       "file": "plugins/deepwiki.ts",
-      "sha256": "c6690ce03c8eb1e9c5fb788199630ffd129c3b0eb4c86d50935f392ef0a28f46"
+      "sha256": "c742d08c434aad1339b09759b6c44c40eef0a11f9f756c8ebf30cab764379392"
     },
     {
       "name": "greeter",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "定时问候示例:每天 config.hour 点(默认 9)经日志问候一次。模板产物,学插件结构照它。配置:{name?, hour?}",
       "author": "cospi",
       "category": "productivity",
@@ -34,11 +34,11 @@
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/greeter.ts",
-      "sha256": "76690c412ff51d9402018aae229ebbe0c34db269603fb49a245edff8ac4256c8"
+      "sha256": "ed4c86ebc4a2e0f03e2984a0302e33e9260e181de11e81f79c16b30460e828b5"
     },
     {
       "name": "self-review",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "定期自我复盘:扫 <stateDir>/archive/ 窗口期归档,有活动才派一张结构化复盘工单(无活动静默,同窗口幂等),回推渠道按 <adapter>:<target> 约定。配置:{schedule_s?, window_days?, channel?, target?, alias?}",
       "author": "cospi",
       "category": "productivity",
@@ -50,11 +50,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/self-review.ts",
-      "sha256": "276474929634d8df2b303e6c5c355dd1a1bb6dfe372a05c8aa354908b1c42c1f"
+      "sha256": "57f6b7cf531720c3fe9c9143133693acadcb0e57b3964a953ceea705eda8d320"
     },
     {
       "name": "skill-distill",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "高频任务自动提炼 Skill 候选:监听 stage.changed(ready)只存脱敏轻量摘要,同主题达阈值派只读提炼票产 skills 候选草稿(禁覆写用户 skill,同 slug 只提案一次)。配置:{min_occurrences?, interval_s?, max_candidates?, alias?}",
       "author": "cospi",
       "category": "productivity",
@@ -67,11 +67,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/skill-distill.ts",
-      "sha256": "bb47e8e4386f7c9770d8632582618af1c833dff36df0ba8c6e1215db55cc984c"
+      "sha256": "1412bf2dabfe24210fafaabced61a8325d380e1e2975fecc8ad413ac46f35f90"
     },
     {
       "name": "local-notes-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "本地 Markdown/Obsidian 笔记增量同步进知识索引:sha256 游标增量与删除同步,硬跳过 .git/.obsidian/node_modules 与敏感文件,正文脱敏后入索引。配置:{roots, include?, exclude?, interval_s?, owner_person?}",
       "author": "cospi",
       "category": "knowledge",
@@ -83,11 +83,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/local-notes-sync.ts",
-      "sha256": "f5e4a542bb5779ef339f365432307d3ed323502ab4fe21c32581cceab60cddcb"
+      "sha256": "c985ba4d7f8db5e5ab7a45ac9f23f336efdea48be4278aff1acf7adac020d49a"
     },
     {
       "name": "approval-im",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "APPROVAL_WEBHOOK_SECRET", "scope": "private", "required": true, "secret": true, "desc": "出站/入站共用 HMAC 签名密钥(webhook_secret)" },
         { "name": "APPROVAL_CARD_WEBHOOK", "scope": "private", "required": false, "secret": true, "desc": "出站审批卡片的投递 Webhook 地址(不配只登记不外发)" }
@@ -105,11 +105,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/approval-im.ts",
-      "sha256": "e0ff53e4283d885eb4d7adb60a3c7d84046607a38138b6532c013b377a31b1f1"
+      "sha256": "957735ebecfef3d853e4327db14037ce9007838cacc079350c4ae1c6abe06812"
     },
     {
       "name": "ops-alert",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "OPS_ALERT_WEBHOOK", "scope": "private", "required": true, "secret": true, "desc": "告警卡片投递的 Webhook 地址(webhook_url,自带鉴权路径)" }
       ],
@@ -124,11 +124,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/ops-alert.ts",
-      "sha256": "d10d19e3d44c818fec3d8ae83ea3ae6b82cb96f3805a610bf5c381457a94ca60"
+      "sha256": "d4564976949856ba3f95319e05b86f884136e55399d38f35ce3b74643bae97d0"
     },
     {
       "name": "custom-channel-bridge",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "BRIDGE_INBOUND_SECRET", "scope": "private", "required": true, "secret": true, "desc": "入站 HMAC 验签密钥(inbound_secret)" },
         { "name": "BRIDGE_OUTBOUND_URL", "scope": "private", "required": true, "secret": true, "desc": "出站投递地址(outbound_url,泄露即等于投递权)" },
@@ -146,11 +146,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/custom-channel-bridge.ts",
-      "sha256": "9431addecc9bfd4de9ea247f4b9675e45de69611b797bcf76ed8ee8da860b331"
+      "sha256": "3823b32de119abdef844e829c0c44647da75b7840f7da27ab7fe765ac0fceb95"
     },
     {
       "name": "telegram",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "TELEGRAM_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot API 令牌(BotFather 签发)" },
         { "name": "TELEGRAM_WEBHOOK_SECRET", "scope": "private", "required": false, "secret": true, "desc": "webhook 验签密钥(未配一律 401;polling 模式不用)" },
@@ -168,11 +168,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/telegram.ts",
-      "sha256": "44e61b86702dd86da339d9a745178a0c1f1a6c252dbf9a07f4331857b142b507"
+      "sha256": "41692996b21d9b2a854c856d72cb9e8facdff87a79359c016cf6e7904395319a"
     },
     {
       "name": "discord",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "DISCORD_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot Token(Gateway 连接与出站)" },
         { "name": "DISCORD_PUBLIC_KEY", "scope": "private", "required": false, "desc": "Developer Portal 应用公钥(interactions 验签,未配一律 401)" },
@@ -193,11 +193,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/discord.ts",
-      "sha256": "0ed77dfc9360dcb88799dc8efa7df94c76beda8742e86300b84abc406191e93c"
+      "sha256": "c707e3696324255b689ee59cfe36af5da564d267c2a970776fedfdbeac904e0a"
     },
     {
       "name": "slack",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "SLACK_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot Token(Events 订阅与出站)" },
         { "name": "SLACK_SIGNING_SECRET", "scope": "private", "required": true, "secret": true, "desc": "请求签名密钥(signing_secret,验签)" },
@@ -215,11 +215,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/slack.ts",
-      "sha256": "d9a2e9d5b35488e4f9297a9154f3b40c3df6cab2dd080c141dc544983b43bc09"
+      "sha256": "841a937bf69ca37b8cca25c812545783ae98e953bb608b17375b8736b9fe6fcd"
     },
     {
       "name": "wecom",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "WECOM_CORP_ID", "scope": "private", "required": true, "desc": "企业 ID(corp_id)" },
         { "name": "WECOM_SECRET", "scope": "private", "required": true, "secret": true, "desc": "企业应用 Secret(取 access token)" },
@@ -239,11 +239,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/wecom.ts",
-      "sha256": "6143eccb7178c0ed8eee3f3a09db802fa063db8496bbe0d2c09b06ed690f53c7"
+      "sha256": "d1560b982662a84b01e001916e1db15b4958c6aedcda4ba7024a3833b0dc4f8c"
     },
     {
       "name": "matrix",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "MATRIX_ACCESS_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "访问令牌(access_token,/sync 与发送鉴权)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -262,11 +262,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/matrix.ts",
-      "sha256": "454d91f7657cbe55112987f0f40d010f15a1fe8866ac036efeb1b90f1d663795"
+      "sha256": "11462fab942375259a6f51509a4260528d1ece17c790456f1955642b92a1838d"
     },
     {
       "name": "signal",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
       ],
@@ -285,11 +285,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/signal.ts",
-      "sha256": "14eeae63c26934e75f7da8a2e7dfe02d6c4b2d41e95b3f95daf29fb0a6686ffb"
+      "sha256": "fb63c806012def040347bc2cb8a957a316efa509f2263dd33fdfe8f6aab2d1ee"
     },
     {
       "name": "googlechat",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "GCAM_VERIFY_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "兜底校验令牌(JWT 验签失败后比对 payload.token)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -306,11 +306,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/googlechat.ts",
-      "sha256": "90e15577ece54fbfec9ac93e8bd6e986f5d2948434eec3be70778ed59225b514"
+      "sha256": "3d3a2c15a01f694ed81f264bf254f846934d8b0ff4b0e05f6aba6ba26b078151"
     },
     {
       "name": "msteams",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "TEAMS_APP_ID", "scope": "private", "required": true, "desc": "应用(机器人)ID(app_id,验签 aud 与 OAuth client_id)" },
         { "name": "TEAMS_APP_PASSWORD", "scope": "private", "required": true, "secret": true, "desc": "应用密码(OAuth client_credentials)" },
@@ -328,11 +328,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/msteams.ts",
-      "sha256": "4faba6529d0dbf9b05550ea19be2099d3e119ffc3925df6a63cc1d5fb5939068"
+      "sha256": "87be4b76d35dcfb23095edede128e0123d94018bed7c3c4b5f0481827968becc"
     },
     {
       "name": "whatsapp",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "WHATSAPP_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Cloud API 凭据(token,出站)" },
         { "name": "WHATSAPP_VERIFY_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "webhook 校验令牌(verify_token)" },
@@ -351,11 +351,12 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/whatsapp.ts",
-      "sha256": "0362ed7dfbe0dec58629f809ef5a2eb8468357a2a32b681604c54517531031a7"
+      "sha256": "7ffc5d29374d54d6f62e8482aa664ca22256aa785fe13e2c529e6f31ec43ac00"
     },
     {
       "name": "imessage",
-      "version": "1.0.3",
+      "version": "1.0.4",
+      "platforms": ["mac"],
       "env": [
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
       ],
@@ -372,11 +373,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/imessage.ts",
-      "sha256": "9ca34d6012c3aa70e1c798f17ed85e7bf2bfeba32ef16d6f695aab68d7bc65f8"
+      "sha256": "e10455e4e90ec3775243c21f5b7c2f29da77bc68234246f68ef85f87effe82fa"
     },
     {
       "name": "line",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "LINE_CHANNEL_SECRET", "scope": "private", "required": true, "secret": true, "desc": "webhook 验签密钥(channel_secret)" },
         { "name": "LINE_CHANNEL_ACCESS_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "出站访问令牌(channel_access_token)" },
@@ -394,11 +395,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/line.ts",
-      "sha256": "d74fd637bbe1e6ba5e9f830b6b1b9102ba36f1af8693a3af350b48e360a34235"
+      "sha256": "1e857e0fa58ba721f4547e804c6befe7dbdf57fa5286b5355f95f872796a6bc4"
     },
     {
       "name": "mattermost",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "MM_BOT_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "Bot 账号令牌(出站发帖用)" },
         { "name": "MM_OUTGOING_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "Outgoing Webhook 验签 token(未配一律 401)" },
@@ -416,11 +417,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/mattermost.ts",
-      "sha256": "4530a54517e115ea1aa3c82884e3e200598ce739be125b15edaa3dbeaf03dff7"
+      "sha256": "508c1a6639151d8cb82066652b27cd33ae8755b5db9c139bea29e5c72a2796c6"
     },
     {
       "name": "node-sync",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "GIT_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "Git 托管平台凭据(token;缺省走本机 SSH)" }
       ],
@@ -440,11 +441,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/node-sync.ts",
-      "sha256": "0090555ab1653d7f205d93119daf2d0b805c3c4f42476f26b74c11e8ed883ac4"
+      "sha256": "abbdf750a94b8196dbc0dc8483dd935e7558e79d25a756911fb52a0f7d1f821d"
     },
     {
       "name": "agent-mesh-hub",
-      "version": "1.0.1",
+      "version": "1.0.3",
       "description": "主从协同 Hub 模式(config.mode=hub,与 agent-mesh-node 同文件双登记档之一):register/stream(SSE)/reply 三端点 Bearer 验签,api.exec 按标签路由在线子节点,mesh_dispatch 持久化队列 + 离线补拉,mesh_escalate 经 trigger 交人、mesh_wiki_query 按 ACL 派查询工单。配置:{mode, nodes, max_hops?}",
       "author": "cospi",
       "category": "automation",
@@ -460,11 +461,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
-      "sha256": "80ba3324ef53f72ada888f1ec87f57d4e7a4d19aa0dffc6bb73ce181cbcc8d44"
+      "sha256": "cef7ac9e41df2654290aa3bd7c82c306d1f66295b09e74bd4b2c037703c717a4"
     },
     {
       "name": "agent-mesh-node",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "MESH_NODE_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "node 模式自身鉴权令牌(hub 侧按节点各配,键名自定)" }
       ],
@@ -481,11 +482,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
-      "sha256": "80ba3324ef53f72ada888f1ec87f57d4e7a4d19aa0dffc6bb73ce181cbcc8d44"
+      "sha256": "cef7ac9e41df2654290aa3bd7c82c306d1f66295b09e74bd4b2c037703c717a4"
     },
     {
       "name": "wechat",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "WECHAT_APP_ID", "scope": "private", "required": true, "desc": "应用 ID(app_id,取 access token)" },
         { "name": "WECHAT_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "应用 Secret(取 access token)" },
@@ -505,11 +506,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/wechat.ts",
-      "sha256": "57e4c317184c3d9a6004ad0c761c3aa1beed31dd0e1729067b54e72d7585684d"
+      "sha256": "2bc7fdc4e46b7a0450db0321fb1236e66cfb9a16d20fc2bc8dcd0103d03afef9"
     },
     {
       "name": "twitch",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "TWITCH_OAUTH", "scope": "private", "required": false, "secret": true, "desc": "IRC OAuth 令牌(oauth:xxx;发消息必需,匿名只读可不配)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -528,11 +529,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/twitch.ts",
-      "sha256": "a6a3aab8036e5f0aba4528055516eb05246c495b9e310d0b194108de2f6631de"
+      "sha256": "6eb8a692fb537b72b513d179862c9261863acf2484d3182352e79231fa2c90c4"
     },
     {
       "name": "sms",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "SMS_AUTH_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Twilio Auth Token(验签与 REST 鉴权)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -549,11 +550,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/sms.ts",
-      "sha256": "928605a424ee5cb75814d1b68787286e412280c42b04f9120204faa4de2c75c1"
+      "sha256": "0f220db6a94ea970fc70b039d6fc160514e88578e8edf3e969a922a4e1293895"
     },
     {
       "name": "x",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "X_BEARER_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "OAuth2 user context Bearer 令牌(dm.read/dm.write)" },
         { "name": "X_WEBHOOK_AUTH_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Account Activity webhook 验签令牌" },
@@ -571,11 +572,11 @@
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/x.ts",
-      "sha256": "7710229775e3290cf34a1e2e3049a35b3a262cc03b32a5b4058d0cb0cf3a80d9"
+      "sha256": "9ddb9e2ad63fccbedd6aa1ac08303ac676ad452fa837f0256289774f677974f4"
     },
     {
       "name": "archive",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "env": [
         { "name": "ARCHIVE_REMOTE_URL", "scope": "private", "required": false, "desc": "归档仓远端地址(bare 仓/SSH URL;不配只落本地)" }
       ],
@@ -591,11 +592,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/archive/index.ts",
-      "sha256": "99c254802da09d5da600418a02440a6a53db67f28b7a0097aabcdf0be452f35a"
+      "sha256": "e52e378bcd6926f2246544c3475f34f04043c75608ca4fd455025dbcfa5c8602"
     },
     {
       "name": "feishu",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "FEISHU_APP_ID", "scope": "private", "required": true, "desc": "自建应用 ID(app_id,取 tenant_access_token)" },
         { "name": "FEISHU_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "自建应用 Secret(app_secret)" },
@@ -615,11 +616,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
-      "sha256": "8fe12eb784bd555232007e5b645aa7ca0d25ada5a02ac42106d8703d96efaec0"
+      "sha256": "df50b1a5dcb1627c5970da4a835b2d45cc1b1d6e3d611426fc83324d970c78ea"
     },
     {
       "name": "qqbot",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "env": [
         { "name": "QQBOT_APP_ID", "scope": "private", "required": true, "desc": "机器人应用 ID(app_id,取 access token)" },
         { "name": "QQBOT_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "机器人应用 Secret(app_secret)" },
@@ -639,11 +640,11 @@
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/qqbot/index.ts",
-      "sha256": "5c2c29224d27bee8b6192435aa8f3326ddc07537df1e1632d781aff0a305f986"
+      "sha256": "2c78f040b20ea39883fc70fe77b14981e5b9b7125346f122aef01384f90aa708"
     },
     {
       "name": "github-sync",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "GITHUB_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "发 issue 评论的凭据(token,出站回写)" },
         { "name": "GITHUB_WEBHOOK_SECRET", "scope": "private", "required": false, "secret": true, "desc": "webhook 验签密钥(与 GitHub webhook 配置一致)" }
@@ -661,11 +662,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/github-sync/index.ts",
-      "sha256": "01c7e5d7d2654c28e8bce7dabf9127130c0fb36c119fffcf181e892a84142c30"
+      "sha256": "ee4b55d53a39f0cceec41173a5eb07012735009d942890ffbd14fdcb3b1f44fb"
     },
     {
       "name": "git-mr",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "GIT_PLATFORM_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "托管平台访问凭据(创建/查询变更单;纯 Git 模式不需要)" }
       ],
@@ -681,11 +682,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/git-mr/index.ts",
-      "sha256": "a623fc44d1b581d488b70add0741092948720d585f5f44469c1c767ab148b068"
+      "sha256": "115349ffe7c4ece63879a15b87c0051ce1727d9f493a63d500a241d0a1757f86"
     },
     {
       "name": "github-mr",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "GITHUB_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "GitHub 访问凭据(创建/查询 PR;换平台换对应 token)" }
       ],
@@ -701,11 +702,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/github-mr/index.ts",
-      "sha256": "35e107091e8476454ae5b187d355d0195aad4df7163fb0657261be96681a1fb5"
+      "sha256": "6ee09a354f4e7436f3700671bd49d5ffeabb40e6185f5d6a10e6b84d231a8063"
     },
     {
       "name": "knowledge-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "外部知识源 MCP 同步(主仓迁入):MCP stdio 三步协议 + 游标增量,脱敏后入知识索引、敏感路径跳过(.env/id_rsa 等,模板放行)、删除同步。配置:{name, command, args?, env?, tool?, sources?, interval_s?, timeout_ms?}",
       "author": "cospi",
       "category": "knowledge",
@@ -720,11 +721,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/knowledge-sync/index.ts",
-      "sha256": "e214c1de7c2f4dac9a83668edeb7728c5199e1f67e57314221a0761073b5428f"
+      "sha256": "a84f450435bc8a89878619d1c06a03acc50345101adf52fef90d09eb17d0ed80"
     },
     {
       "name": "opencompute-runner",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "OPENCOMPUTE_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "算力平台访问令牌(token)" }
       ],
@@ -742,11 +743,11 @@
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/opencompute-runner/index.ts",
-      "sha256": "09da2f47b535b78d2a68337d80f9e4fcd2d7a8d366368e3c890d8e72d2fe8925"
+      "sha256": "c11635166f8bf30c625b3515a3cbcd1f16f6b5165d7d81bfd17b185aabae76ee"
     },
     {
       "name": "cloudflare-runner",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "COSPI_CF_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "cf-runner bearer 令牌(token,与 RUNNER_TOKEN 同值)" }
       ],
@@ -764,11 +765,11 @@
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/cloudflare-runner/index.ts",
-      "sha256": "ad4f59ed59635ead3ac9037d1f57157b3f8e0b55abb792e3118b585d61df3cb4"
+      "sha256": "fb9436f4bb1b2c460a1d633fcd1847af984cc67ff2597e6db9b779804853a954"
     },
     {
       "name": "rss-watch",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "RSS_FEED_URL", "scope": "private", "required": false, "secret": true, "desc": "私有订阅地址(整串含令牌)" }
       ],
@@ -784,11 +785,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/rss-watch/index.ts",
-      "sha256": "963da4d20b09464d2176af9de53713c3551e7ab0a53d4ffa41f0077e283b9a4b"
+      "sha256": "46bb83046f816326496835dd78f83ba651a4d3fb845c9f89e4eb319fd3cfbf0d"
     },
     {
       "name": "daily-brief",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "DAILY_BRIEF_ICS_URL", "scope": "private", "required": false, "secret": true, "desc": "私有日历订阅地址(整串含令牌;不配跳过日程段)" }
       ],
@@ -803,11 +804,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/daily-brief/index.ts",
-      "sha256": "8c559865053fc0ce5152201060bc42d8d2378b104c310c6ea52a8b3261237dfc"
+      "sha256": "c128b7f0c72c59bf13726c4c443f6cf1fabcd71bbfcf7e6e33aedc177ef84117"
     },
     {
       "name": "insight-brief",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "周期挖掘简报(cospi#96 §4,规则先行、AI 摘要随后):api.onEvent 跑四类确定性规则(预算突刺/超水位、重复失败、effect 积压、时序迟到/乱序)→ api.every 到点把命中+数据面摘要攒成简报问题、按收件人可见性裁剪(admin 全量/self 仅本人,零跨用户合计)→ api.submit 建分析票(purpose=analysis)交 executor 挖掘,报告挂票回流/回执链推渠道;建票失败指数退避满次丢弃计数绝不 throw,命中摘要与整票过 api.redact。配置:{recipients?[{user, admin?, channel?, target?, alias?}], user?, channel?, target?, alias?, admin?, hour?, cron_s?, tick_s?, skip_when_empty?, max_findings?, rules?{budget?/failure?/backlog?/timing?}, dispatch?{max_retries?/retry_base_s?/retry_max_s?}}",
       "author": "cospi",
       "category": "automation",
@@ -817,11 +818,11 @@
       "min_core_version": "0.4.4",
       "manifest_version": 1,
       "file": "plugins/insight-brief/index.ts",
-      "sha256": "020b694461d973aced08aecc985291b84db39b263d6e31a4003d0f88b3e5230b"
+      "sha256": "b76649f739cb8a356dc78b59095152fdf204374b12fb993203cafd1ef89bf0e2"
     },
     {
       "name": "git-sync",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "GIT_PLATFORM_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "发 issue 评论的凭据(token,出站回写)" },
         { "name": "GIT_SYNC_WEBHOOK_SECRET", "scope": "private", "required": false, "secret": true, "desc": "webhook 验签密钥(与平台 webhook 配置一致)" }
@@ -839,11 +840,11 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/git-sync/index.ts",
-      "sha256": "44d4493fba7deb0609ada1b1e3009bd0ead6b277468c410434957c1da3565d62"
+      "sha256": "9946c47db24d534965785c9e5f9e53d272fa0e973636e52131389288af69af1f"
     },
     {
       "name": "local-runner",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "本机零部署 L2 Runner(cospi#64 全档 ephemeral+deployed):受限 Node 子进程/容器(auto,--network=none+只读挂载)双模,deployed 函数持久化幂等 deploy/新子进程 invoke;安全硬闸 fail-closed(明文密钥拒零回显、allowHosts 白名单宿主代办、代码 UTF-8 字节上限、超时 SIGTERM→SIGKILL 兜底),凭据零注入子进程;本机可信/半可信脚本用,不受信代码走 L1 quicksand。配置:{mode?, functions_dir?, timeout_s?, container_image?, fetch?}",
       "author": "cospi",
       "category": "runners",
@@ -860,11 +861,11 @@
       ],
       "min_core_version": "0.3.0",
       "file": "plugins/local-runner/index.ts",
-      "sha256": "a9fd4af3e9968e636354771dee7fced5467fa188a25a932ae2de5d035bb709ef"
+      "sha256": "d6c6c56a494b82a754108cdb72239870cd5b7b556967009203141bd0d1f26f4d"
     },
     {
       "name": "fn-distill",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "高频流程提炼 functions/ 固化函数草稿交人工审批:扫 <stateDir>/archive/ 聚类重复确定性操作(标题/脚本信号+证据指纹),产 functions/<name>/{index.js,function.json} 草稿(过主仓 loadFunction 安全硬闸 issues=0),绝不自动 deploy、已有函数不覆盖、明文密钥/内网地址 fail-closed,窗口幂等,回执链回推审核清单。配置:{functions_dir?, min_occurrences?, window_days?, interval_s?, max_drafts?, channel?, target?, notify?, alias?}",
       "author": "cospi",
       "category": "automation",
@@ -876,7 +877,7 @@
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/fn-distill/index.ts",
-      "sha256": "c4f295164c05cab45a228f9fe29e9a91480b64aec063f69af3d3fa624f9f5f38"
+      "sha256": "00794eaffddb970c34733373af5396e296f431b2e4feef7f086ac19656cbd3e1"
     },
     {
       "name": "webapp",
@@ -913,7 +914,7 @@
     },
     {
       "name": "sls-shipper",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "env": [
         { "name": "SLS_ACCESS_KEY_ID", "scope": "private", "required": false, "secret": true, "desc": "阿里云 AccessKeyId(sign 模式必填;webtracking 免签不用)" },
         { "name": "SLS_ACCESS_KEY_SECRET", "scope": "private", "required": false, "secret": true, "desc": "阿里云 AccessKeySecret(sign 模式必填)" }
@@ -927,7 +928,7 @@
       "min_core_version": "0.4.4",
       "manifest_version": 1,
       "file": "plugins/sls-shipper/index.ts",
-      "sha256": "e796e02c5330655febcb544c1227606a28c2e16d07d73a1d8da2dcf8228940c8"
+      "sha256": "f33d091c0686a4779a50fd620e26227b1317f87fc172aabd39e39ad42abcc5ef"
     }
   ]
 }

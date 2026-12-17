@@ -314,6 +314,9 @@ function observationsOfFile(path: string, mtimeMs: number): Observation[] {
   return out;
 }
 
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, config: FnDistillConfig): void {
   const minOccurrences = config?.min_occurrences ?? 3;
   const windowDays = config?.window_days ?? 7;

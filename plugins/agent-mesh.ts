@@ -109,6 +109,7 @@ type FetchLike = (
  *  同文件双登记档:agent-mesh-node 声明 MESH_NODE_TOKEN、agent-mesh-hub 无声明,源码只写这一条),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.3",
   env: [
     { name: "MESH_NODE_TOKEN", scope: "private", required: false, secret: true, desc: "node 模式自身鉴权令牌(hub 侧按节点各配,键名自定)" },
   ],

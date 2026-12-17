@@ -68,6 +68,9 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, config: LocalNotesConfig): void {
   const roots = config?.roots ?? [];
   if (roots.length === 0) throw new Error("local-notes-sync: roots 必填(非空数组)");

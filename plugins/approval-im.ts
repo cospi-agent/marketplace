@@ -47,6 +47,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.3",
   env: [
     { name: "APPROVAL_WEBHOOK_SECRET", scope: "private", required: true, secret: true, desc: "出站/入站共用 HMAC 签名密钥(webhook_secret)" },
     { name: "APPROVAL_CARD_WEBHOOK", scope: "private", required: false, secret: true, desc: "出站审批卡片的投递 Webhook 地址(不配只登记不外发)" },

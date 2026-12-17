@@ -9,6 +9,9 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/greeter.ts", "name": "greeter", "enabled": true,
  *     "permissions": ["cron"], "config": { "name": "world", "hour": 9 } }
  */
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, config: { name?: string; hour?: number }): void {
   const name = config?.name ?? "world";
   const hour = config?.hour ?? 9;

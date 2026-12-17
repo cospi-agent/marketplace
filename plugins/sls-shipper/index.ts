@@ -43,6 +43,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.3",
   env: [
     { name: "SLS_ACCESS_KEY_ID", scope: "private", required: false, secret: true, desc: "阿里云 AccessKeyId(sign 模式必填;webtracking 免签不用)" },
     { name: "SLS_ACCESS_KEY_SECRET", scope: "private", required: false, secret: true, desc: "阿里云 AccessKeySecret(sign 模式必填)" },

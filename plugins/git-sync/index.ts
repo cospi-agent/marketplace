@@ -50,6 +50,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.3",
   env: [
     { name: "GIT_PLATFORM_TOKEN", scope: "private", required: false, secret: true, desc: "发 issue 评论的凭据(token,出站回写)" },
     { name: "GIT_SYNC_WEBHOOK_SECRET", scope: "private", required: false, secret: true, desc: "webhook 验签密钥(与平台 webhook 配置一致)" },

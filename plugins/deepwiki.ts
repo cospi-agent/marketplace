@@ -18,6 +18,9 @@ interface DeepwikiConfig {
  * cron + git 自拼装插件:定期 clone/pull 托管仓库,派 worker 生成/更新中文 wiki。
  * 产物落 <stateDir>/wiki/<repo>/,ticket 渠道 "cron:deepwiki" 全程可审计。
  */
+/** manifest(issue#23/cospi#121):插件自身版本(变更标识,与条目 version 逐字一致,validate 双源对账)。 */
+export const manifest = { version: "1.0.1" };
+
 export default function setup(api: PluginApi, config: DeepwikiConfig): void {
   const repos = config.repos ?? [];
   if (repos.length === 0) {

@@ -12,6 +12,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
+  version: "1.0.4",
   env: [
     { name: "LINE_CHANNEL_SECRET", scope: "private", required: true, secret: true, desc: "webhook 验签密钥(channel_secret)" },
     { name: "LINE_CHANNEL_ACCESS_TOKEN", scope: "private", required: true, secret: true, desc: "出站访问令牌(channel_access_token)" },

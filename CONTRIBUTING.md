@@ -129,6 +129,13 @@ manifest `env` 节把「装前要备什么米」写成机器可读清单:`[{name
 - **双源同口径**:市场条目 `env` 与插件源 `export const manifest = { env: [...] }` 逐字一致(validate 硬门双向对账;手装经 `parseHostDecl` 同样登记,api.env 读取缺声明即抛)。
 - 声明变化随条目 `version` bump 生效(升级 = 重装同名,安装器按 `env` 节登记)。
 
+### 版本与平台元数据(`version` / `platforms` / `changelog`,cospi#121)
+
+- **`version` = 变更标识**(semver 形 `x.y.z` 或内容 hash):同版本重装 = 幂等 no-op,安装器只做等值比较;**与 `manifest_version`(格式版本)词表严格区分,禁止拿 version 当兼容性判断**。改插件必须同步 bump `version` + `sha256`(同版本不同内容 = 契约破坏)。
+- **双源同口径**:包内 `export const manifest = { version: "…" }` 与条目 `version` 逐字一致(validate 硬门;同文件多登记档如 agent-mesh hub/node 共用一个包版本)。
+- **`platforms` = OS 轴**(`win`/`mac`/`ios`/`android` 封闭词表,可多选不重复;缺省=全平台,省略字段)——与 `requires_host`(宿主能力轴)分工明确,词表不混。
+- **`changelog` 可选**摘要(≤200 字,`cospi plugin outdated` 展示用)。
+
 ## 4. 安全红线
 
 逐条自查,任何一条命中即拒(PR 模板里有同样的清单):

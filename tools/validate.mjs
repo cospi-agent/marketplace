@@ -33,6 +33,10 @@ const FLAT_LAYOUT_RE = /^plugins\/[^/]+\.ts$/;
 //   凭据类名字必须 secret: true(脱敏联动硬门);声明名必须在插件源/README 找到实际消费点(防声明撒谎)。
 //   消费点=env:NAME 配置引用 / process.env.<NAME> / api.env.get|require("<NAME>");键名用户自定的 map 形配置
 //   (如 knowledge-sync 的 sources[].env、agent-mesh-hub 的 nodes.*.token)不声明,文档写明即可。
+// issue#23/cospi#121 版本元数据:version=变更标识(semver 或内容 hash;同版本=幂等 no-op,安装器等值比较),
+// 与 manifest_version(格式版本)词表严格区分——禁止拿 version 当兼容性判断。platforms=OS 轴(缺省=全平台,省略)。
+const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$|^[0-9a-f]{7,64}$/;
+const PLATFORM_IDS = new Set(["win", "mac", "ios", "android"]);
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_SCOPES = new Set(["private", "shared"]);
 const ENV_DESC_FILLER = /^(env|environment)[ _-]?(var|variable)s?$|^env$|^环境变量$/i;
@@ -48,6 +52,11 @@ function envConsumers(text) {
   for (const m of text.matchAll(/process\.env(?:\.|\[["'])([A-Z_][A-Z0-9_]*)/g)) procs.add(m[1]);
   for (const m of text.matchAll(/api\.env\.(?:get|require)\(["']([A-Z_][A-Z0-9_]*)["']\)/g)) procs.add(m[1]);
   return { refs, procs };
+}
+
+/** issue#23/cospi#121:包内 manifest version 抽取(`export const manifest = { version: ... }`)。 */
+function sourceManifestVersion(text) {
+  return /\bmanifest\s*=\s*\{[\s\S]*?\bversion\s*:\s*["']([^"']+)["']/.exec(text)?.[1];
 }
 
 /** issue#22:源码 `export const manifest = { env: [...] }` 抽取——手装 parseHostDecl 同款正则
@@ -244,6 +253,16 @@ for (const p of plugins) {
     }
   }
 
+  // ── issue#23/cospi#121 版本元数据 + platforms 轴 ────────────────────────────────────
+  ok(typeof p.version === "string" && VERSION_RE.test(p.version), `${tag}: version 必填且形合法(semver 或内容 hash;变更标识语义,不作兼容性判断)`);
+  if (p.platforms !== undefined) {
+    ok(
+      Array.isArray(p.platforms) && p.platforms.length > 0 && p.platforms.every((x) => PLATFORM_IDS.has(x)) && new Set(p.platforms).size === p.platforms.length,
+      `${tag}: platforms 封闭词表 win/mac/ios/android 可多选不重复(缺省=全平台,省略)`,
+    );
+  }
+  if (p.changelog !== undefined) ok(typeof p.changelog === "string" && p.changelog.trim() !== "" && p.changelog.length <= 200, `${tag}: changelog 可选摘要(≤200 字,cospi plugin outdated 展示)`);
+
   // ── issue#21 env 声明硬门 + 消费点对账 ─────────────────────────────────────────────
   const decls = p.env;
   const declared = new Set();
@@ -297,6 +316,9 @@ for (const p of plugins) {
     const fromSrc = new Set(sourceEnvDecls(texts[0]).map(envNorm));
     const fromEntry = new Set((Array.isArray(decls) ? decls : []).map(envNorm));
     for (const x of fromEntry) ok(fromSrc.has(x), `${tag}: 条目 env 须与源码 manifest 声明一致(双源防漂移):${x}`);
+    // issue#23/cospi#121:包内 manifest version 与条目 version 逐字一致(变更标识单一真源;同文件多登记档共用包版本)。
+    const srcVersion = sourceManifestVersion(texts[0]);
+    ok(srcVersion === p.version, `${tag}: 包内 manifest version 须与条目 version 逐字一致(${srcVersion ?? "缺"} vs ${p.version ?? "缺"})`);
     for (const x of fromSrc) ok(fileEnvUnion.get(p.file)?.has(x), `${tag}: 源码 manifest 声明须被该文件条目 env 覆盖(手装/市场同口径):${x}`);
   }
 }
