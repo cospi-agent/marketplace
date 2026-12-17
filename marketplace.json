@@ -683,6 +683,9 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["events", "cron", "submit"],
+      "requires_host": [],
+      "min_core_version": "0.4.4",
+      "manifest_version": 1,
       "file": "plugins/insight-brief/index.ts",
       "sha256": "020b694461d973aced08aecc985291b84db39b263d6e31a4003d0f88b3e5230b"
     },
@@ -782,6 +785,9 @@
       "category": "automation",
       "verified": "mock",
       "permissions": ["events", "cron"],
+      "requires_host": [],
+      "min_core_version": "0.4.4",
+      "manifest_version": 1,
       "file": "plugins/sls-shipper/index.ts",
       "sha256": "7e9eb1b81641fd78c945127806821edd4038866a474e1be894d822554d52fe14"
     }
