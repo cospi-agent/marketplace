@@ -66,9 +66,11 @@ tools/validate.mjs        Index & integrity validator incl. `category`/`verified
 | `cloudflare-runner` | `runners` | `exec` | `mock` | L2 Runner (Cloudflare Workers, migrated cfworker + bundled cf/runner service): sync/async tasks + function lifecycle |
 | `rss-watch` | `automation` | `cron` `trigger` `submit` | `mock` | RSS/Atom/web feed watching: incremental dedup, keyword-gated trigger enqueue, optional knowledge indexing, notify retry never re-triggers |
 | `daily-brief` | `productivity` | `cron` `submit` | `mock` | Daily brief: calendar/todos/mail/archive aggregation with graceful degradation, redacted receipt-chain push |
+| `insight-brief` | `automation` | `events` `cron` `submit` | `mock` | Periodic data-mining brief (cospi#96 §4): four deterministic rules (budget spike/watermark, repeat failures, effect backlog, timing) → per-recipient visibility-trimmed analysis tickets (`purpose: analysis`), redacted end to end, bounded backoff that never throws |
 | `git-sync` | `automation` | `events` `effect` `submit` `http` | `mock` | Multi-platform issue label dispatch & status write-back (GitHub/GHE, GitLab, Gitea/Forgejo): signed webhooks, anti-loop, idempotent origin merge |
 | `local-runner` | `runners` | `exec` | `loopback` | Zero-deploy local L2 Runner (ephemeral + deployed): restricted Node child process / container dual mode, fail-closed security gates |
 | `fn-distill` | `automation` | `cron` `submit` | `loopback` | Distill `functions/` drafts from repeated workflows for human approval: never auto-deploys, never overwrites, secret-gate fail-closed |
+| `sls-shipper` | `automation` | `events` `cron` | `mock` | Batch-ship cospi domain events to Alibaba Cloud SLS (signed PutLogs or webtracking): dual-threshold batching, pre-send redaction, exponential backoff with bounded drops; adapter-swappable template for ES/Loki |
 
 ## Verification Status
 

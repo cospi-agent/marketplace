@@ -676,6 +676,17 @@
       "sha256": "75a18a6cc4d348525e87a2e866463ef51de58fd73e17c3db1a9377ab1408dc8a"
     },
     {
+      "name": "insight-brief",
+      "version": "1.0.0",
+      "description": "周期挖掘简报(cospi#96 §4,规则先行、AI 摘要随后):api.onEvent 跑四类确定性规则(预算突刺/超水位、重复失败、effect 积压、时序迟到/乱序)→ api.every 到点把命中+数据面摘要攒成简报问题、按收件人可见性裁剪(admin 全量/self 仅本人,零跨用户合计)→ api.submit 建分析票(purpose=analysis)交 executor 挖掘,报告挂票回流/回执链推渠道;建票失败指数退避满次丢弃计数绝不 throw,命中摘要与整票过 api.redact。配置:{recipients?[{user, admin?, channel?, target?, alias?}], user?, channel?, target?, alias?, admin?, hour?, cron_s?, tick_s?, skip_when_empty?, max_findings?, rules?{budget?/failure?/backlog?/timing?}, dispatch?{max_retries?/retry_base_s?/retry_max_s?}}",
+      "author": "cospi",
+      "category": "automation",
+      "verified": "mock",
+      "permissions": ["events", "cron", "submit"],
+      "file": "plugins/insight-brief/index.ts",
+      "sha256": "020b694461d973aced08aecc985291b84db39b263d6e31a4003d0f88b3e5230b"
+    },
+    {
       "name": "git-sync",
       "version": "1.0.0",
       "description": "多平台 issue 标签派单与状态回写(GitHub/GHE、GitLab 自建、Gitea/Forgejo):与 git-mr 同款 provider 识别,按平台验签失败 401 零建票,bot_login 自我回写防环,origin 归并幂等去重,stage.changed 经 effect 幂等回写 issue 评论,载荷/出站全脱敏;内网团队闭环补齐。配置:{repo, bot_login, provider?, api_base?, base?, token?, webhook_secret?}",
@@ -762,6 +773,17 @@
       "min_core_version": "0.4.4",
       "manifest_version": 1,
       "source": "builtin"
+    },
+    {
+      "name": "sls-shipper",
+      "version": "1.0.0",
+      "description": "cospi 域事件批量投递阿里云 SLS(日志服务):onEvent 双阈值攒批 → 脱敏(密钥特征打码+api.redact)→ fetch 直投;sign 模式 AK/SK HMAC-SHA1 签名 PutLogs(未压缩 protobuf,node:crypto 自签名)或 webtracking 免签形态,失败指数退避、上限丢弃计数绝不 throw 出插件边界,适配层可换 ES/Loki(README 附样例)。配置:{project, logstore, region?, endpoint?, mode?, access_key_id?, access_key_secret?, topic?, source?, events?, batch_max?, flush_interval_s?, max_retries?, retry_base_s?, retry_max_s?, max_buffer?}",
+      "author": "cospi",
+      "category": "automation",
+      "verified": "mock",
+      "permissions": ["events", "cron"],
+      "file": "plugins/sls-shipper/index.ts",
+      "sha256": "7e9eb1b81641fd78c945127806821edd4038866a474e1be894d822554d52fe14"
     }
   ]
 }

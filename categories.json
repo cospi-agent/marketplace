@@ -1,0 +1,4 @@
+{
+  "_source": "cospi 仓 packages/core/src/categories.ts 的 CATEGORY_IDS——技能/插件/生成期/面板分类词表单一真源;本文件为镜像,漂移即 tools/validate.mjs 对账 FAIL",
+  "categories": ["channels", "automation", "devtools", "knowledge", "runners", "productivity"]
+}

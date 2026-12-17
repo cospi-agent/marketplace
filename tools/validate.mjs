@@ -17,7 +17,6 @@ const NAME_RE = /^(@[a-z0-9][a-z0-9._-]{0,31}\/)?[a-z0-9][a-z0-9._-]{0,31}$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
 // 元数据(主仓 loader 忽略=可选扩展不破坏安装器;市场侧硬门:category/verified 必填合法枚举)。
 // 两类形态兼容校验(不做迁移):目录式=plugins/<name>/index.ts + README.md + test.mjs;平铺式=plugins/<name>.ts + test/<name>.mjs。
-const CATEGORIES = new Set(["channels", "automation", "devtools", "knowledge", "runners", "productivity"]);
 const VERIFIED = new Set(["live", "loopback", "mock"]);
 const CAPS = new Set(["ephemeral", "deployed"]);
 // 宿主能力声明(cospi#75 契约,市场 issue #19):封闭词表仅三项;provides_host 由主仓运行时检测
@@ -54,6 +53,52 @@ const ok = (c, m, soft = false) => {
   }
 };
 
+// issue#97 分类词表单一真源:cospi 仓 packages/core/src/categories.ts 的 CATEGORY_IDS;本仓 categories.json 是镜像。
+// 对账:发现上游检出(COSPI_REPO 或同级 ../cospi)时与真源逐项比对;--fetch 时拉真源 raw 比对(拉不到=FAIL,同 --fetch 纪律)。漂移=FAIL。
+const CATEGORIES_URL = "https://raw.githubusercontent.com/cospi-agent/cospi/main/packages/core/src/categories.ts";
+function extractCategoryIds(src) {
+  const m = /^export const CATEGORY_IDS = (\[[^\]]*\])/m.exec(src);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]);
+  } catch {
+    return null;
+  }
+}
+const mirror = JSON.parse(readFileSync(join(root, "categories.json"), "utf8")).categories;
+if (!Array.isArray(mirror) || mirror.length === 0 || mirror.some((c) => typeof c !== "string")) {
+  console.error("FAIL categories.json 镜像坏(须 {\"categories\": [非空字符串数组]})");
+  process.exit(1);
+}
+async function reconcileCategories() {
+  const check = (text, from) => {
+    const canonical = extractCategoryIds(text);
+    if (!canonical) {
+      console.error(`FAIL 分类词表对账(${from}):真源 CATEGORY_IDS 提取失败(要求 CATEGORY_IDS = [...] 形)`);
+      process.exit(1);
+    }
+    if (JSON.stringify(canonical) !== JSON.stringify(mirror)) {
+      console.error(`FAIL 分类词表漂移(${from}):镜像 [${mirror}] ≠ 真源 [${canonical}](同步 categories.json 过校验门)`);
+      process.exit(1);
+    }
+    console.log(`ok   分类词表与真源一致(${from})`);
+  };
+  const upstream = process.env.COSPI_REPO ? join(process.env.COSPI_REPO, "packages", "core", "src", "categories.ts") : join(root, "..", "cospi", "packages", "core", "src", "categories.ts");
+  if (existsSync(upstream)) {
+    check(readFileSync(upstream, "utf8"), upstream);
+    return;
+  }
+  if (fetchRemote) {
+    try {
+      check(await (await fetch(CATEGORIES_URL)).text(), CATEGORIES_URL);
+    } catch (e) {
+      ok(false, `分类词表对账:真源拉取失败 ${e}`);
+    }
+  }
+}
+await reconcileCategories();
+const CATEGORIES = new Set(mirror);
+
 const index = JSON.parse(readFileSync(join(root, "marketplace.json"), "utf8"));
 ok(typeof index.name === "string" && index.name.length > 0, `市场名: ${index.name ?? "(缺)"}`);
 ok(typeof index.manifest_version === "number" && index.manifest_version >= 1, `清单格式版本 manifest_version: ${index.manifest_version ?? "(缺)"}`);
@@ -70,7 +115,7 @@ for (const p of plugins) {
   ok(typeof p.description === "string" && p.description.length > 0, `${tag}: 有 description`, true);
   ok(Array.isArray(p.permissions) && p.permissions.length > 0, `${tag}: permissions 非空(授予清单,装载时硬闸执法)`, true);
   ok(typeof p.author === "string" && p.author.length > 0, `${tag}: 有 author`, true);
-  ok(typeof p.category === "string" && CATEGORIES.has(p.category), `${tag}: category 必填且合法(${[...CATEGORIES].join("/")})`);
+  ok(typeof p.category === "string" && CATEGORIES.has(p.category), `${tag}: category 必填且词表内(${[...CATEGORIES].join("/")})`);
   ok(typeof p.verified === "string" && VERIFIED.has(p.verified), `${tag}: verified 必填且合法(live/loopback/mock)`);
   ok(
     p.capabilities === undefined ||

@@ -66,9 +66,11 @@ tools/validate.mjs        索引校验门（名字/sha256/permissions/category/v
 | `cloudflare-runner` | `runners` | `exec` | `mock` | L2 Runner（Cloudflare Workers，cfworker 迁移升级 + cf/runner 服务端附属）：sync/async 任务 + 固化函数生命周期 |
 | `rss-watch` | `automation` | `cron` `trigger` `submit` | `mock` | RSS/Atom/网页订阅监控：增量去重、关键词门控入 trigger 队列、可选知识索引、通知重试不重复触发 |
 | `daily-brief` | `productivity` | `cron` `submit` | `mock` | 每日简报：日程/待办/邮件/归档聚合，日历缺失优雅降级，脱敏后回执链推送 |
+| `insight-brief` | `automation` | `events` `cron` `submit` | `mock` | 周期挖掘简报（cospi#96 §4）：四类确定性规则（预算突刺/超水位、重复失败、effect 积压、时序）→ 按收件人可见性裁剪建分析票（purpose=analysis），整票脱敏单一收口，退避满次丢弃绝不 throw |
 | `git-sync` | `automation` | `events` `effect` `submit` `http` | `mock` | 多平台 issue 派单与状态回写（GitHub/GHE、GitLab、Gitea）：按平台验签、防环、origin 归并幂等 |
 | `local-runner` | `runners` | `exec` | `loopback` | 本机零部署 L2 Runner（ephemeral+deployed）：受限 Node 子进程/容器双模，安全硬闸 fail-closed |
 | `fn-distill` | `automation` | `cron` `submit` | `loopback` | 高频流程提炼 `functions/` 草稿交人工审批：绝不自动 deploy、不覆盖已有、密钥闸 fail-closed |
+| `sls-shipper` | `automation` | `events` `cron` | `mock` | cospi 域事件批量投递阿里云 SLS（签名 PutLogs/webtracking 免签双形态）：双阈值攒批、出站脱敏、指数退避上限丢弃；适配层可换 ES/Loki 的模板 |
 
 ## 验证状态
 
