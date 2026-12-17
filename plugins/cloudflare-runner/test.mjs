@@ -1,6 +1,6 @@
 // cloudflare-runner 测试:零网络,fetch 全注入 mockFetch(`node plugins/cloudflare-runner/test.mjs`)。
-// 覆盖:①装载注册(Runner 全档/capabilities/provides/onStop) ②配置硬闸(env:COSPI_CF_TOKEN 解析与
-// fail-closed、base 缺省与形制、mode/timeout_s/default_allow_hosts) ③health 成功/失败
+// 覆盖:①装载注册(Runner 全档/capabilities/provides/onStop) ②配置硬闸(COSPI_CF_TOKEN 经 api.env.require
+// 读取与 fail-closed、base 缺省与形制、mode/timeout_s/default_allow_hosts) ③health 成功/失败
 // ④run sync 成功/失败/错误格式映射(400/401/畸形/网络) ⑤run async 提交+轮询终态(POST /tasks?async=1
 // → 202,GET /tasks/:id D1 行列映射)/终态失败/预算超时/401 ⑥deploy→invoke→remove 全生命周期
 // (POST /functions、POST /functions/:name/invoke、DELETE /functions/:name)
@@ -16,8 +16,6 @@ const BASE = "https://cf-runner.example.test"; // 保留测试域,零真实地�
 const TOKEN = "cf-test-tok-s3cr3t-456"; // 假凭据(仅测试内存)
 const INJECT = "leak-hush-s3cr3t"; // 注入密钥:出站 body/日志/拒绝消息必须零明文
 
-process.env.COSPI_CF_TOKEN = TOKEN;
-
 function router(...rules) {
   return (call) => {
     for (const [m, re, reply] of rules) {
@@ -29,11 +27,11 @@ function router(...rules) {
 
 const HEALTH_OK = ["GET", /\/health$/, () => res(200, { ok: true, runtime: "code-mode" })];
 
-async function boot(handler, cfg = {}) {
-  const { api, calls } = makeApi();
+async function boot(handler, cfg = {}, env = { COSPI_CF_TOKEN: TOKEN }) {
+  const { api, calls } = makeApi({ env });
   const fn = typeof handler === "function" ? handler : router(...(Array.isArray(handler[0]) ? handler : [handler]));
   const { fetch: fakeFetch, calls: fetches } = mockFetch(fn);
-  await setup(api, { base: BASE, token: "env:COSPI_CF_TOKEN", fetch: fakeFetch, ...cfg });
+  await setup(api, { base: BASE, fetch: fakeFetch, ...cfg });
   return { api, calls, fetches, provider: calls.execs[0] };
 }
 
@@ -60,22 +58,27 @@ ok(A.calls.logs.some((l) => l.includes("healthy")), "①装载即 health 探测�
 // —— ② 配置硬闸 ——
 const bootHealth = A.fetches[0];
 ok(bootHealth.url === `${BASE}/health`, "②health 探测打到 GET /health");
-ok(bootHealth.headers.authorization === `Bearer ${TOKEN}`, "②token 经 env:COSPI_CF_TOKEN 解析(仅 Authorization 头)");
+ok(bootHealth.headers.authorization === `Bearer ${TOKEN}`, "②token 经 api.env.require(COSPI_CF_TOKEN) 读取(仅 Authorization 头)");
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { COSPI_CF_TOKEN: TOKEN } });
   const { fetch: fakeFetch } = mockFetch(router(HEALTH_OK));
-  await setup(api, { token: "env:COSPI_CF_TOKEN", fetch: fakeFetch });
+  await setup(api, { fetch: fakeFetch });
   ok(calls.execs[0] && calls.execs[0].name === "cloudflare", "②base 缺省=本地 wrangler dev(装载成功)");
 }
 {
-  const saved = process.env.COSPI_CF_TOKEN;
-  delete process.env.COSPI_CF_TOKEN;
-  await rejectSetup("②env 变量缺失 → 装载即拒(fail-closed)", { token: "env:COSPI_CF_TOKEN" });
-  process.env.COSPI_CF_TOKEN = saved;
+  // 凭据不进 config(issue#22 终态):COSPI_CF_TOKEN 未供给 = api.env.require 抛错,装载即拒
+  const { api } = makeApi({ env: { COSPI_CF_TOKEN: undefined } });
+  const { fetch: fakeFetch } = mockFetch(router(HEALTH_OK));
+  let err = "";
+  try {
+    await setup(api, { base: BASE, fetch: fakeFetch });
+  } catch (e) {
+    err = String(e.message);
+  }
+  ok(err.includes("COSPI_CF_TOKEN"), `②COSPI_CF_TOKEN 未供给 → api.env.require 抛错装载即拒(${err.slice(0, 40)})`);
 }
 await rejectSetup("②base 非法(非 URL)→ 拒", { base: "not a url" });
 await rejectSetup("②base 非法(ftp)→ 拒", { base: "ftp://x.example.test" });
-await rejectSetup("②token 缺失 → 拒", { token: undefined });
 await rejectSetup("②mode 非法 → 拒", { mode: "batch" });
 await rejectSetup("②timeout_s 越界 → 拒", { timeout_s: 301 });
 await rejectSetup("②default_allow_hosts 非法(路径穿越)→ 拒", { default_allow_hosts: ["a/../b"] });

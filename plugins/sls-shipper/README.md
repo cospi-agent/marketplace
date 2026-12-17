@@ -24,8 +24,8 @@ cospi 域事件批量投递阿里云 SLS(日志服务)的出站 shipper(cospi#87
 | `region` | 视情况 | 地域(如 `cn-hangzhou`);未配 `endpoint` 时必填,拼缺省入口 |
 | `endpoint` | | 显式服务入口(含 scheme,如 `https://cospi-prod.cn-hangzhou.log.aliyuncs.com`);缺省按 project/region 拼;可指内网/VPC 入口(`…-intranet/vpc.log.aliyuncs.com`) |
 | `mode` | | 投递形态:`sign`(默认,AK/SK 签名 PutLogs)/ `webtracking`(免签);见下文两形态说明 |
-| `access_key_id` | sign 模式 ✓ | 阿里云 AccessKeyId;登记一律 `"env:SLS_ACCESS_KEY_ID"` |
-| `access_key_secret` | sign 模式 ✓ | 阿里云 AccessKeySecret;登记一律 `"env:SLS_ACCESS_KEY_SECRET"` |
+| `SLS_ACCESS_KEY_ID`(env) | sign 模式 ✓ | 阿里云 AccessKeyId;`cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值>` 供给,凭据不进 config |
+| `SLS_ACCESS_KEY_SECRET`(env) | sign 模式 ✓ | 阿里云 AccessKeySecret;`cospi env set sls-shipper:SLS_ACCESS_KEY_SECRET <值>` 供给,凭据不进 config |
 | `topic` | | SLS 日志主题(LogGroup.Topic) |
 | `source` | | SLS 日志来源(LogGroup.Source),缺省 `cospi` |
 | `events` | | 域事件类型白名单(如 `["stage.changed"]`),缺省全收 |
@@ -38,12 +38,12 @@ cospi 域事件批量投递阿里云 SLS(日志服务)的出站 shipper(cospi#87
 | `fetch` | | 测试注入的网络面(部署无需配置,缺省 `globalThis.fetch`) |
 | `now` | | 测试注入的时钟(缺省 `Date.now`) |
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-- `env:SLS_ACCESS_KEY_ID` —— 阿里云 AccessKeyId(`sign` 模式)。
-- `env:SLS_ACCESS_KEY_SECRET` —— 阿里云 AccessKeySecret(`sign` 模式)。
+- `SLS_ACCESS_KEY_ID` —— 阿里云 AccessKeyId(`sign` 模式必填)。供给:`cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值>`。
+- `SLS_ACCESS_KEY_SECRET` —— 阿里云 AccessKeySecret(`sign` 模式必填)。供给:`cospi env set sls-shipper:SLS_ACCESS_KEY_SECRET <值>`。
 
-`webtracking` 免签模式不需要任何凭据。凭据字段只经 `env:VAR` 引用(内核装载时解析,或插件自取 `process.env`,变量缺失即拒,fail-closed),代码/示例/测试零明文。
+`webtracking` 免签模式不需要任何凭据。凭据不进 config(issue#22 终态):sign 模式经 `api.env` 读取,AK/SK 未供给即抛可行动错误(fail-closed),代码/示例/测试零明文。
 
 ## 行为契约
 
@@ -154,7 +154,7 @@ function makeLokiAdapter(opts: { endpoint: string; labels: Record<string, string
 
 ## 安全边界
 
-- **凭据零明文**:`access_key_id`/`access_key_secret` 只经 `env:VAR` 引用;已解析凭据不出现在任何出站载荷/日志/状态账(逐字替换 + 打码)。
+- **凭据零明文**:AK/SK 经 `api.env`(`cospi env set sls-shipper:SLS_ACCESS_KEY_ID`/`SLS_ACCESS_KEY_SECRET`)供给,config 不写凭据字段;已解析凭据不出现在任何出站载荷/日志/状态账(逐字替换 + 打码)。
 - **出站脱敏**:见上节四道,上报前必过;SLS 端拿不到明文凭据。
 - **失败不上抛**:插件边界外永远干净,host 不被拖垮。
 - **endpoint 仅 http(s)**,建议 https 或内网/VPC 入口;不做证书钉扎(与仓内其他出站插件同口径)。
@@ -174,8 +174,6 @@ function makeLokiAdapter(opts: { endpoint: string; labels: Record<string, string
     "project": "cospi-prod",
     "logstore": "cospi-events",
     "region": "cn-hangzhou",
-    "access_key_id": "env:SLS_ACCESS_KEY_ID",
-    "access_key_secret": "env:SLS_ACCESS_KEY_SECRET",
     "topic": "cospi",
     "events": ["ticket.created", "stage.changed"],
     "batch_max": 50,
@@ -183,6 +181,8 @@ function makeLokiAdapter(opts: { endpoint: string; labels: Record<string, string
   }
 }
 ```
+
+凭据不进 config:`cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值>`、`cospi env set sls-shipper:SLS_ACCESS_KEY_SECRET <值>`。
 
 `webtracking` 免签模式(需先开 Web Tracking,见限制):
 
@@ -214,12 +214,12 @@ function makeLokiAdapter(opts: { endpoint: string; labels: Record<string, string
   "config": {
     "project": "cospi-prod",
     "logstore": "cospi-events",
-    "endpoint": "https://cospi-prod.cn-hangzhou.log.aliyuncs.com",
-    "access_key_id": "env:SLS_ACCESS_KEY_ID",
-    "access_key_secret": "env:SLS_ACCESS_KEY_SECRET"
+    "endpoint": "https://cospi-prod.cn-hangzhou.log.aliyuncs.com"
   }
 }
 ```
+
+凭据同上:`cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值>` / `SLS_ACCESS_KEY_SECRET`。
 
 ## 测试
 

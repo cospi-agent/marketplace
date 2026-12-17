@@ -35,13 +35,18 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  // env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+  env: {
+    LINE_CHANNEL_SECRET: CH_SECRET,
+    LINE_CHANNEL_ACCESS_TOKEN: CH_ACCESS,
+    COSPI_TOKEN: "daemon-tok",
+  },
+});
 setup(api, {
-  channel_secret: CH_SECRET,
-  channel_access_token: CH_ACCESS,
   allow_users: ["U200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

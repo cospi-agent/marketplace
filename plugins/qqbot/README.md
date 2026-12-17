@@ -14,8 +14,6 @@ QQ 机器人渠道插件(官方 OpenAPI v2):网关 WebSocket 入站(私聊 C2C /
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `app_id` | ✓ | QQ 开放平台 AppID;登记写 `env:QQBOT_APP_ID` |
-| `app_secret` | ✓ | AppSecret;登记写 `env:QQBOT_APP_SECRET` |
 | `sandbox` | | true 用沙箱域名 `sandbox.api.sgroup.qq.com`,缺省正式 `api.sgroup.qq.com` |
 | `api_base` | | 覆盖 API base(CI 回环 mock 验协议用) |
 | `ws_url` | | 覆盖网关地址,缺省 `<api_base>/wss` |
@@ -25,9 +23,13 @@ QQ 机器人渠道插件(官方 OpenAPI v2):网关 WebSocket 入站(私聊 C2C /
 | `default_user` | | 兜底用户名,缺省 `qq-user` |
 | `fetch` / `ws_factory` | | 测试注入面(部署无需配置),缺省 `globalThis.fetch` / `WebSocket` |
 
+凭据不进 config(issue#22 终态):应用凭据一律走下方「所需 env:VAR」,`cospi env set` 供给、`api.env` 读取。
+
 ## 所需 env:VAR
 
-- `env:QQBOT_APP_ID` / `env:QQBOT_APP_SECRET` —— 机器人应用凭据(取 access token + 网关鉴权)。
+- `QQBOT_APP_ID`(必填)—— `cospi env set qqbot:QQBOT_APP_ID <值>`:机器人应用 ID(取 access token + 网关鉴权)。
+- `QQBOT_APP_SECRET`(必填)—— `cospi env set qqbot:QQBOT_APP_SECRET <值>`:机器人应用 Secret。
+- `BRIDGE_AUTH`(可选)—— `cospi env set qqbot:BRIDGE_AUTH <值>`:远端桥接验签头(`api.env.get("BRIDGE_AUTH")`,见「长连接桥接形态」;不用桥接可不配)。
 
 ## 行为契约
 
@@ -49,7 +51,7 @@ QQ 机器人渠道插件(官方 OpenAPI v2):网关 WebSocket 入站(私聊 C2C /
 const adapter: RemoteChannelAdapter = {
   name: "qqbot",
   endpointUrl: "https://bridge.example.com/send", // HTTP 形;或 serviceBinding: "QQBOT_BRIDGE"(CF Workers 装配代打)
-  auth: { header: "x-cospi-auth", value: "env:BRIDGE_AUTH" }, // 签名/凭据头,桥接器只验签不藏业务
+  auth: { header: "x-cospi-auth", value: api.env.get("BRIDGE_AUTH") }, // 签名/凭据头(键 BRIDGE_AUTH,cospi env set 供给),桥接器只验签不藏业务
   resolveTarget: (target) => ({ kind: target.startsWith("group:") ? "group" : "dm", id: target.replace(/^(group|c2c|dm):/, "") }),
   capabilities: ["dm", "group"],
 };
@@ -72,7 +74,8 @@ const adapter: RemoteChannelAdapter = {
 
 ## 完整可复制配置示例
 
-plugins.json 条目(config 全量,凭据零明文):
+plugins.json 条目(config 全量;凭据不进 config,另行 `cospi env set qqbot:QQBOT_APP_ID <值>` /
+`cospi env set qqbot:QQBOT_APP_SECRET <值>` 供给):
 
 ```json
 {
@@ -83,8 +86,6 @@ plugins.json 条目(config 全量,凭据零明文):
   "requires_host": ["long-connection", "local-process"],
   "min_core_version": "0.3.0",
   "config": {
-    "app_id": "env:QQBOT_APP_ID",
-    "app_secret": "env:QQBOT_APP_SECRET",
     "sandbox": true,
     "users": { "USER_OPENID_1": "alice", "USER_OPENID_2": "bob" },
     "default_user": "qq-user"
@@ -103,8 +104,6 @@ plugins.json 条目(config 全量,凭据零明文):
   "requires_host": ["long-connection", "local-process"],
   "min_core_version": "0.3.0",
   "config": {
-    "app_id": "env:QQBOT_APP_ID",
-    "app_secret": "env:QQBOT_APP_SECRET",
     "sandbox": false,
     "default_user": "qq-user"
   }

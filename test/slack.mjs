@@ -25,13 +25,13 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true, ok2: true });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { SLACK_BOT_TOKEN: BOT_TOKEN, SLACK_SIGNING_SECRET: SIGNING, COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
-  bot_token: BOT_TOKEN,
-  signing_secret: SIGNING,
   allow_users: ["U-ALLOW"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

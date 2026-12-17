@@ -26,12 +26,24 @@ async function postDecision(handler, raw) {
 
 const now = () => Math.floor(Date.now() / 1000);
 
+// ——— 0. 缺必填凭据:api.env.require 抛(fail-loud,装载即拒)———
+{
+  const { api } = makeApi({ env: { APPROVAL_WEBHOOK_SECRET: undefined, APPROVAL_CARD_WEBHOOK: undefined } });
+  let threw = false;
+  try {
+    setup(api, {});
+  } catch {
+    threw = true;
+  }
+  ok(threw, "缺 APPROVAL_WEBHOOK_SECRET 装载即抛(fail-loud)");
+}
+
 // ——— 1. 发卡:create_approval → POST 卡片(签名对得上、同 ref 幂等、失败可重发)———
 {
   let respond = () => res(200, { ok: true });
   const { fetch: fakeFetch, calls: fc } = mockFetch((call, i) => respond(call, i));
-  const { api, calls, stateDir } = makeApi({ secrets: [INJECT] });
-  setup(api, { webhook_secret: SECRET, target_channel: "https://cards.example/hook", fetch: fakeFetch });
+  const { api, calls, stateDir } = makeApi({ secrets: [INJECT], env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: "https://cards.example/hook" } });
+  setup(api, { fetch: fakeFetch });
   const handler = calls.onEffect.get("create_approval")[0];
   const payload = { ref: "apr-1", template_id: "tpl-refund", fields: { amount: 42, note: `申请 ${INJECT}` }, user: "alice", channel: "webapp:s1", person: "p-alice" };
 
@@ -67,8 +79,8 @@ const now = () => Math.floor(Date.now() / 1000);
 // ——— 2. 无 target_channel:只登记 pending 不外发 ———
 {
   const { fetch: fakeFetch, calls: fc } = mockFetch(() => res(200, {}));
-  const { api, calls, stateDir } = makeApi();
-  setup(api, { webhook_secret: SECRET, fetch: fakeFetch });
+  const { api, calls, stateDir } = makeApi({ env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: undefined } });
+  setup(api, { fetch: fakeFetch });
   await calls.onEffect.get("create_approval")[0]({ ref: "apr-3", template_id: "t", fields: {}, user: "alice" });
   ok(fc.length === 0, "无 target_channel 不外发");
   const st = JSON.parse(readFileSync(join(stateDir, "approval-im.json"), "utf8"));
@@ -79,8 +91,8 @@ const now = () => Math.floor(Date.now() / 1000);
 // ——— 3. 合法决议 → trigger 恰好一次;同 ref 重放 → deduped 不再 trigger ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls, stateDir } = makeApi();
-  setup(api, { webhook_secret: SECRET, fetch: fakeFetch });
+  const { api, calls, stateDir } = makeApi({ env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: undefined } });
+  setup(api, { fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "decision").handler;
   await emitEvent(calls, "approval.created", "apr:apr-9"); // 预登记
   ok(JSON.parse(readFileSync(join(stateDir, "approval-im.json"), "utf8")).pending["apr-9"] !== undefined, "approval.created 预登记 pending");
@@ -101,8 +113,8 @@ const now = () => Math.floor(Date.now() / 1000);
 // ——— 4. 验签失败 401 / 过期时间戳 401 / approver 越界 403 / decision 非法 400 / ref 未登记 404 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi({ secrets: [INJECT] });
-  setup(api, { webhook_secret: SECRET, approvers: ["alice", "bob"], fetch: fakeFetch });
+  const { api, calls } = makeApi({ secrets: [INJECT], env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: undefined } });
+  setup(api, { approvers: ["alice", "bob"], fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "decision").handler;
   await emitEvent(calls, "approval.created", "apr:apr-10");
   await emitEvent(calls, "approval.created", "apr:apr-11");
@@ -126,8 +138,8 @@ const now = () => Math.floor(Date.now() / 1000);
 // ——— 5. 脱敏:决议文本(注入密钥的 approver)零明文 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi({ secrets: [INJECT] });
-  setup(api, { webhook_secret: SECRET, fetch: fakeFetch });
+  const { api, calls } = makeApi({ secrets: [INJECT], env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: undefined } });
+  setup(api, { fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "decision").handler;
   await emitEvent(calls, "approval.created", "apr:apr-12");
   const raw = signedDecision(SECRET, { ref: "apr-12", decision: "approve", approver: `bob-${INJECT}`, ts: now() });
@@ -145,8 +157,8 @@ const now = () => Math.floor(Date.now() / 1000);
         else call.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       }),
   );
-  const { api, calls } = makeApi();
-  setup(api, { webhook_secret: SECRET, target_channel: "https://cards.example/hook", fetch: block.fetch });
+  const { api, calls } = makeApi({ env: { APPROVAL_WEBHOOK_SECRET: SECRET, APPROVAL_CARD_WEBHOOK: "https://cards.example/hook" } });
+  setup(api, { fetch: block.fetch });
   const handler = calls.onEffect.get("create_approval")[0];
   const inflight = handler({ ref: "apr-99", template_id: "t", fields: {}, user: "u" }).then(() => false, () => true);
   for (const fn of calls.stops) fn();

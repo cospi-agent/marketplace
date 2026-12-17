@@ -12,7 +12,8 @@ import type { ExecProvider, ExecRunInput, ExecRunResult, FunctionSpec, PluginApi
  * 定位:NAT 友好的主从编排。子节点只主动出站(注册/心跳、SSE 下行流、上行回执),
  * 主节点零入站依赖;单文件按 config.mode 切 Hub(控制面)或 Node(执行面)。
  *
- * 登记(市场安装器会自动写进 <stateDir>/plugins.json;手装照抄;token 一律 env: 引用,代码零明文):
+ * 登记(市场安装器会自动写进 <stateDir>/plugins.json;手装照抄;凭据零明文——hub 侧节点 token
+ *   一律 env: 引用,node 自身令牌走 cospi env set,api.env 读取):
  *   Hub:{ "module": "<stateDir>/plugins/agent-mesh.ts", "name": "agent-mesh-hub", "enabled": true,
  *     "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
  *     "config": { "mode": "hub", "heartbeat_s": 30, "max_hops": 3,
@@ -22,11 +23,13 @@ import type { ExecProvider, ExecRunInput, ExecRunResult, FunctionSpec, PluginApi
  *     "permissions": ["submit", "effect", "events", "cron"],
  *     "requires": ["local-runner"],  // 本机 Runner 插件的**注册名**(内核按注册名注入 api.deps)
  *     "config": { "mode": "node", "hub_url": "https://hub.internal:8443/v1/plugin/agent-mesh-hub",
- *       "token": "env:MESH_NODE_TOKEN", "tags": ["gpu"], "allow_persons": ["alice", "bob"],
+ *       "tags": ["gpu"], "allow_persons": ["alice", "bob"],
  *       "runner_caps": ["ephemeral", "deployed"],
  *       "runner_limits": { "maxTimeoutMs": 60000, "maxCodeBytes": 32768 },
  *       "allow_remote_ephemeral": true, "allow_remote_deploy": false,
  *       "heartbeat_s": 30, "max_hops": 3 } }
+ *     node 自身令牌不进 config(issue#22 终态):cospi env set agent-mesh-node:MESH_NODE_TOKEN <值>,
+ *     api.env 读取;hub 侧 nodes.*.token 仍写 "env:VAR" 配置引用(键名自定,内核 resolveSecrets 解析)。
  *     (requires 仅在本机装有 l2-runner 插件时声明;未装则去掉该行——fn.* 信封一律 fail-closed
  *      错误回执,绝不自建沙箱。契约定稿见 docs/mesh-runner.md。)
  *
@@ -59,7 +62,7 @@ import type { ExecProvider, ExecRunInput, ExecRunResult, FunctionSpec, PluginApi
  *   trigger key 去重 + Hub 侧重放表,同 envelope 重放 api.trigger 恰好一次。
  * - 防环:hop_count 超 max_hops(缺省 3)拒绝——Hub 拒绝创建超限委派,Node 拒绝执行超限信封,
  *   双边界 fail-closed,只审计不静默降级。
- * - 脱敏:出站文本(报告/求助/查询/日志)一律先 api.redact(text).text;凭据只经 env: 引用解析。
+ * - 脱敏:出站文本(报告/求助/查询/日志)一律先 api.redact(text).text;凭据只经 env: 引用解析或 api.env 读取。
  * - 生命周期:心跳定时器、SSE 连接、重连退避定时器、exec 等待定时器全部在 api.onStop 清理并
  *   await 退出;无界缓存 Map 一律上限 512。
  * - 内核契约:setup 开头结构化断言 api.node({node_id|id, role:"primary"|"satellite"},cospi#52),
@@ -102,6 +105,15 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<MeshResponse>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账;
+ *  同文件双登记档:agent-mesh-node 声明 MESH_NODE_TOKEN、agent-mesh-hub 无声明,源码只写这一条),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "MESH_NODE_TOKEN", scope: "private", required: false, secret: true, desc: "node 模式自身鉴权令牌(hub 侧按节点各配,键名自定)" },
+  ],
+};
+
 interface NodeCredential {
   /** 节点鉴权令牌(登记强制 "env:VAR" 引用;内核装载时解析为明文,手装未解析则本插件自取 process.env)。 */
   token: string;
@@ -116,8 +128,6 @@ export interface MeshConfig {
   nodes?: Record<string, NodeCredential>;
   /** Node:主节点基址(含 /v1/plugin/<hub 插件名> 前缀)。 */
   hub_url?: string;
-  /** Node:自身鉴权令牌(登记 "env:MESH_NODE_TOKEN")。 */
-  token?: string;
   /** Node:自身能力标签(Hub 按 tags 路由工单/注册 exec provider)。 */
   tags?: string[];
   /** Node:本地权限边界——信封携带的 person 不在列即拒绝(缺省=拒绝所有人,fail-closed)。 */
@@ -1157,7 +1167,8 @@ function setupNode(api: PluginApi, cfg: MeshConfig, identity: MeshNodeIdentity, 
   const hubUrl = asStr(cfg.hub_url).replace(/\/+$/, "");
   if (!hubUrl) throw new Error("agent-mesh: node 模式必须配置 hub_url");
   const hubBase = new URL(hubUrl); // 校验可解析
-  const token = secretRef(cfg.token, "token");
+  const token = api.env.get("MESH_NODE_TOKEN") ?? ""; // 私键 agent-mesh-node:MESH_NODE_TOKEN(node 模式自身鉴权令牌)
+  if (!token) throw new Error("agent-mesh: MESH_NODE_TOKEN 必填(node 模式自身鉴权令牌;cospi env set agent-mesh-node:MESH_NODE_TOKEN <值> 供给)");
   const tags = strArray(cfg.tags);
   // 本地权限边界:信封携带的 person 不在列即拒绝(缺省=拒绝所有人,fail-closed)
   const allowPersons = strArray(cfg.allow_persons);

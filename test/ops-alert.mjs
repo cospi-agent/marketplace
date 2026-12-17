@@ -7,11 +7,23 @@ const { default: setup } = await import("../plugins/ops-alert.ts");
 const INJECT = "leak-hush-s3cr3t"; // 注入密钥:告警摘要/出站 body 必须无明文
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ——— 0. 缺必填凭据:api.env.require 抛(fail-loud,装载即拒)———
+{
+  const { api } = makeApi({ env: { OPS_ALERT_WEBHOOK: undefined } });
+  let threw = false;
+  try {
+    setup(api, {});
+  } catch {
+    threw = true;
+  }
+  ok(threw, "缺 OPS_ALERT_WEBHOOK 装载即抛(fail-loud)");
+}
+
 // ——— 1. 冷却窗口去重:同键事件只入队一次;窗口过后可再发 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, { ok: true }));
-  const { api, calls } = makeApi();
-  setup(api, { webhook_url: "https://ops.example/hook", cooldown_s: 0.15, fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { cooldown_s: 0.15, fetch: fakeFetch });
   await emitEvent(calls, "asset.drift", "s1", { phase: "canary", mode: "blue" });
   await emitEvent(calls, "asset.drift", "s1", { phase: "canary", mode: "green" });
   ok(calls.effect.length === 1, "冷却窗口内同键事件只一次 effect");
@@ -30,8 +42,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ——— 2. 失败聚合:连续失败达 min_failures 才告警,非失败阶段清零 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, { ok: true }));
-  const { api, calls } = makeApi();
-  setup(api, { webhook_url: "https://ops.example/hook", min_failures: 3, fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { min_failures: 3, fetch: fakeFetch });
   await emitEvent(calls, "stage.changed", "ticket:t1", { stage: "failed" });
   await emitEvent(calls, "stage.changed", "ticket:t1", { stage: "failed" });
   ok(calls.effect.length === 0, "2 次失败不告警(<min_failures)");
@@ -52,8 +64,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ——— 3. events 白名单过滤 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
-  setup(api, { webhook_url: "https://ops.example/hook", events: ["asset.drift"], fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { events: ["asset.drift"], fetch: fakeFetch });
   await emitEvent(calls, "budget.soft", "user:u1", { used: 90, soft: 80 });
   await emitEvent(calls, "stage.changed", "ticket:t3", { stage: "failed" });
   ok(calls.effect.length === 0, "白名单外事件忽略");
@@ -65,8 +77,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 {
   let respond = () => res(200, { ok: true });
   const { fetch: fakeFetch, calls: fc } = mockFetch((call, i) => respond(call, i));
-  const { api, calls } = makeApi({ secrets: [INJECT] });
-  setup(api, { webhook_url: "https://ops.example/hook", fetch: fakeFetch });
+  const { api, calls } = makeApi({ secrets: [INJECT], env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { fetch: fakeFetch });
   await emitEvent(calls, "asset.drift", "s2", { diff: `assets/wallet.yaml ${INJECT} 被改` });
   const e = calls.effect[0];
   ok(!JSON.stringify(e.payload).includes(INJECT) && e.payload.summary.includes("[REDACTED]"), "effect 行脱敏零明文(diff 注入)");
@@ -84,8 +96,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ——— 5. onEffect 失败 throw(交效果队列退避重试)———
 {
   const { fetch: fakeFetch, calls: fc } = mockFetch(() => res(502, { error: "bad gateway" }));
-  const { api, calls } = makeApi();
-  setup(api, { webhook_url: "https://ops.example/hook", fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { fetch: fakeFetch });
   await emitEvent(calls, "budget.soft", "user:u9", { used: 99, soft: 80 });
   const deliver = calls.onEffect.get("alert")[0];
   await deliver(calls.effect[0].payload).then(() => ok(false, "投递失败应 throw"), () => ok(true, "投递失败 throw(可退避重试)"));
@@ -101,8 +113,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         else call.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       }),
   );
-  const { api, calls } = makeApi();
-  setup(api, { webhook_url: "https://ops.example/hook", fetch: block.fetch });
+  const { api, calls } = makeApi({ env: { OPS_ALERT_WEBHOOK: "https://ops.example/hook" } });
+  setup(api, { fetch: block.fetch });
   await emitEvent(calls, "budget.soft", "user:u2", { used: 95, soft: 80 });
   const deliver = calls.onEffect.get("alert")[0];
   const inflight = deliver(calls.effect[0].payload).then(() => false, () => true);

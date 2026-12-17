@@ -33,8 +33,8 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 1. 验签失败 401 / 过期时间戳 401 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(api, { name: "acme-im", fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "inbound").handler;
   ok(calls.http[0].method === "POST", "网关挂 POST /inbound");
   ok((await postInbound(handler, { user: "u1", text: "hi", target: "t1" }, { sig: "0".repeat(64) })).sent.status === 401, "错签名 401");
@@ -47,8 +47,8 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 2. 合法入站 → ingest 一次且 target/user/text 正确 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(api, { name: "acme-im", fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "inbound").handler;
   const { sent } = await postInbound(handler, { user: "u1", text: "hello", target: "t1" });
   ok(sent.status === 202 && JSON.parse(sent.body).accepted === true, "校验通过 202 {accepted:true}");
@@ -61,8 +61,8 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 3. 群聊隔离 + resolveTarget/resolveSender 区分 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(api, { name: "acme-im", fetch: fakeFetch });
   const def = calls.channels[0];
   const handler = calls.http.find((h) => h.path === "inbound").handler;
   await postInbound(handler, { user: "u2", text: "hi all", target: "t2", group: "g1" });
@@ -78,8 +78,8 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 4. 出站脱敏零明文 + outbound_token 进 body ———
 {
   const { fetch: fakeFetch, calls: fc } = mockFetch(() => res(200, { ok: true }));
-  const { api, calls } = makeApi({ secrets: [INJECT] });
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", outbound_token: TOKEN, fetch: fakeFetch });
+  const { api, calls } = makeApi({ secrets: [INJECT], env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: TOKEN } });
+  setup(api, { name: "acme-im", fetch: fakeFetch });
   const def = calls.channels[0];
   await def.send("dm:t1", `运维报告:发现 ${INJECT} 明文凭据,请轮换`);
   ok(fc.length === 1 && fc[0].url === "https://im.example/out" && fc[0].method === "POST", "send POST outbound_url");
@@ -98,8 +98,8 @@ async function postInbound(handler, bodyObj, opts) {
         else call.signal?.addEventListener("abort", () => reject(new Error("aborted")));
       }),
   );
-  const { api, calls } = makeApi();
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: block.fetch });
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(api, { name: "acme-im", fetch: block.fetch });
   const def = calls.channels[0];
   const inflight = def.send("group:g1", "停机前的最后一条").then(() => false, () => true);
   ok(block.calls[0].signal instanceof AbortSignal, "fetch 收到 AbortSignal(timeout+停机)");
@@ -107,8 +107,8 @@ async function postInbound(handler, bodyObj, opts) {
   ok(await inflight, "onStop 中止在途出站(交渠道重试)");
   ok(true, "onStop 调用不抛");
   const { fetch: fakeFetch, calls: fc } = mockFetch(() => res(200, {}));
-  const boot2 = makeApi();
-  setup(boot2.api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: fakeFetch });
+  const boot2 = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(boot2.api, { name: "acme-im", fetch: fakeFetch });
   await boot2.calls.channels[0].send("dm:t1", "no token");
   ok(JSON.parse(fc[0].body).authorization === undefined, "未配 outbound_token 不带 authorization");
 }
@@ -116,8 +116,8 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 6. 缺字段 400 / 坏 JSON 400 ———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
-  setup(api, { name: "acme-im", inbound_secret: SECRET, outbound_url: "https://im.example/out", fetch: fakeFetch });
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(api, { name: "acme-im", fetch: fakeFetch });
   const handler = calls.http.find((h) => h.path === "inbound").handler;
   ok((await postInbound(handler, { user: "u1", target: "t1" })).sent.status === 400, "缺 text 400");
   ok((await postInbound(handler, { user: "u1", text: "hi" })).sent.status === 400, "缺 target/group 400");
@@ -133,11 +133,9 @@ async function postInbound(handler, bodyObj, opts) {
 // ——— 7. 自定义字段映射(user_field/text_field/target_field/group_field)———
 {
   const { fetch: fakeFetch } = mockFetch(() => res(200, {}));
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
   setup(api, {
     name: "acme-im",
-    inbound_secret: SECRET,
-    outbound_url: "https://im.example/out",
     user_field: "sender",
     text_field: "message",
     target_field: "to",

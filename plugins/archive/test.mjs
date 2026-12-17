@@ -52,10 +52,10 @@ const sandbox = mkdtempSync(join(tmpdir(), "cospi-archive-"));
 const bare = join(sandbox, "bare.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { ARCHIVE_REMOTE_URL: bare } });
 seedDb(api.stateDir);
 seedSessions(api.stateDir);
-setup(api, { interval_s: 300, remote_url: bare });
+setup(api, { interval_s: 300 });
 await calls.every[0].job();
 
 const arc = join(api.stateDir, "archive");
@@ -148,7 +148,7 @@ ok(git(arc, "rev-list", "--count", "HEAD") === "1", "无新行重跑 → 零新�
 
 // ============ sessions: false → 不带会话树 ============
 {
-  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET] });
+  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET], env: { ARCHIVE_REMOTE_URL: undefined } });
   seedDb(a2.stateDir, { rows: false });
   const db = new DatabaseSync(join(a2.stateDir, "cospi.db"));
   db.prepare("INSERT INTO usage_ledger (ts, model, tokens) VALUES (?,?,?)").run("2026-12-15T12:00:00.000Z", "m", 1);
@@ -161,12 +161,12 @@ ok(git(arc, "rev-list", "--count", "HEAD") === "1", "无新行重跑 → 零新�
 
 // ============ 推送失败:记日志不炸,游标照写 ============
 {
-  const { api: a3, calls: c3 } = makeApi();
+  const { api: a3, calls: c3 } = makeApi({ env: { ARCHIVE_REMOTE_URL: "/nonexistent-remote.git" } });
   seedDb(a3.stateDir, { rows: false });
   const db = new DatabaseSync(join(a3.stateDir, "cospi.db"));
   db.prepare("INSERT INTO usage_ledger (ts, model, tokens) VALUES (?,?,?)").run("2026-12-15T12:00:00.000Z", "m", 1);
   db.close();
-  setup(a3, { remote_url: "/nonexistent-remote.git" }); // 本地不存在的远端:push 秒失败,零网络
+  setup(a3, {}); // 本地不存在的远端(经 env 供给):push 秒失败,零网络
   await c3.every[0].job();
   ok(c3.logs.some((l) => l.startsWith("push failed")), "push 失败只记日志,不抛出炸 cron");
   ok(existsSync(join(a3.stateDir, "archive-cursor.json")), "push 失败游标照常推进(下次不重导)");

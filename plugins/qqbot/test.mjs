@@ -36,16 +36,17 @@ function makeFakeWs() {
   return { factory, socks };
 }
 
-// ---- fail-fast ----
+// ---- fail-fast:必填键 api.env.require 兜底 fail-loud(env 已声明未供给) ----
 {
-  const { api } = makeApi();
+  // env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+  const { api } = makeApi({ env: { QQBOT_APP_ID: undefined, QQBOT_APP_SECRET: undefined, BRIDGE_AUTH: undefined } });
   let err = "";
   try {
-    setup(api, { app_id: "", app_secret: "" });
+    setup(api, { sandbox: true });
   } catch (e) {
     err = String(e.message);
   }
-  ok(err.includes("app_id/app_secret required"), "缺 app_id/app_secret → 明确抛错");
+  ok(err.includes("QQBOT_APP_ID") && err.includes("缺失"), "缺 QQBOT_APP_ID → api.env.require 抛错(fail-loud)");
 }
 
 // ---- 主流程 ----
@@ -54,10 +55,11 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch((call) => {
   if (call.url === TOKEN_URL) return res(200, { access_token: "tok-1", expires_in: 7200 });
   return res(200, { id: "sent" });
 });
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { QQBOT_APP_ID: "aid", QQBOT_APP_SECRET: "asec", BRIDGE_AUTH: undefined },
+});
 setup(api, {
-  app_id: "aid",
-  app_secret: "asec",
   sandbox: true,
   users: { ou1: "alice" },
   default_user: "dflt",
@@ -203,8 +205,8 @@ ok(fcalls.filter((c) => c.url === TOKEN_URL).length === 2, "op:9 弃 token 缓�
     return msgCalls === 1 ? res(401, {}) : res(200, {});
   });
   const { factory: f2ws, socks: s2 } = makeFakeWs();
-  const { api: a2, calls: c2 } = makeApi();
-  setup(a2, { app_id: "aid", app_secret: "asec", fetch: f2, ws_factory: f2ws });
+  const { api: a2, calls: c2 } = makeApi({ env: { QQBOT_APP_ID: "aid", QQBOT_APP_SECRET: "asec", BRIDGE_AUTH: undefined } });
+  setup(a2, { fetch: f2, ws_factory: f2ws });
   await delay(5);
   s2[0].onmessage({ data: JSON.stringify({ op: 0, t: "C2C_MESSAGE_CREATE", d: { id: "m9", content: "q", author: { user_openid: "ou9" } } }) });
   await delay(5);

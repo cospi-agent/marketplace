@@ -18,7 +18,7 @@ Git 托管变更单的 **GitHub 专用兼容别名**(旧 `github-mr` 配置的�
 | --- | --- | --- |
 | `repo` | ✓ | 仓库 slug,`owner/name` 形态 |
 | `base` | | 目标分支,缺省 `main` |
-| `token` | | 平台访问凭据,登记写 `env:GITHUB_TOKEN` |
+| `GITHUB_TOKEN`(env) | | 平台访问凭据;`cospi env set github-mr:GITHUB_TOKEN <值>` 供给,凭据不进 config(换平台放对应平台的凭据) |
 | `provider` | | 缺省 `github`(别名语义);显式 `gitlab`/`gitea`/`none` 可切平台 |
 | `api_base` | | 显式 API base(**全量路径**,如 GHE 的 `https://gh.corp.example.com/api/v3`、GitLab 的 `https://gitlab.example.com/api/v4`);缺省 GitHub.com 用 `https://api.github.com` |
 | `remote` | | 显式托管仓 remote URL;缺省读 `<stateDir>/runtime/repos/<repo>` 的 origin |
@@ -26,9 +26,9 @@ Git 托管变更单的 **GitHub 专用兼容别名**(旧 `github-mr` 配置的�
 
 注意:显式 `provider: "gitlab"/"gitea"` 时请成对给 `api_base`(全量 API base);只给 `provider` 不给 `api_base` 不会从 `remote` 推导(与主仓同形)。
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-- `env:GITHUB_TOKEN` —— GitHub 访问凭据(创建/查询 PR)。用别的平台时换成对应平台 token 的 env 引用。
+- `GITHUB_TOKEN` —— GitHub 访问凭据(创建/查询 PR)。用别的平台时本键放对应平台的访问凭据(纯 Git 模式不需要)。供给:`cospi env set github-mr:GITHUB_TOKEN <值>`。
 
 ## 行为契约
 
@@ -38,7 +38,7 @@ Git 托管变更单的 **GitHub 专用兼容别名**(旧 `github-mr` 配置的�
 
 ## 安全边界
 
-同 git-mr:token 只进 HTTPS 请求头;git 子进程不接触 token;出站文本(title/description/summary)一律 `api.redact` 后再进网络 body/回执。
+同 git-mr:token 只进 HTTPS 请求头;git 子进程不接触 token;凭据经 `api.env.get("GITHUB_TOKEN")`,config 不写凭据字段;出站文本(title/description/summary)一律 `api.redact` 后再进网络 body/回执。
 
 ## 完整可复制配置示例
 
@@ -52,11 +52,12 @@ plugins.json 条目(config 全量,凭据零明文):
   "permissions": ["effect"],
   "config": {
     "repo": "your-org/your-repo",
-    "base": "main",
-    "token": "env:GITHUB_TOKEN"
+    "base": "main"
   }
 }
 ```
+
+凭据不进 config:`cospi env set github-mr:GITHUB_TOKEN <值>`。
 
 GitHub Enterprise(显式 api_base):
 
@@ -69,11 +70,12 @@ GitHub Enterprise(显式 api_base):
   "config": {
     "repo": "your-org/your-repo",
     "base": "main",
-    "token": "env:GITHUB_TOKEN",
     "api_base": "https://gh.corp.example.com/api/v3"
   }
 }
 ```
+
+凭据同上:`cospi env set github-mr:GITHUB_TOKEN <值>`。
 
 ## 与主仓行为差异
 

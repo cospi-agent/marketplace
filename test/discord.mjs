@@ -54,15 +54,15 @@ const ws_factory = (url) => {
   return ws;
 };
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { DISCORD_BOT_TOKEN: BOT_TOKEN, DISCORD_PUBLIC_KEY: pubHex, COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
-  bot_token: BOT_TOKEN,
-  public_key: pubHex,
   guild_ids: ["g1"],
   bot_user_id: "999",
   allow_users: ["u-allow"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   ws_factory,
   fetch: fakeFetch,
 });
@@ -182,9 +182,8 @@ await delay(5);
   const sent = await fireI({ "x-signature-timestamp": ts, "x-signature-ed25519": sign(ts, rawBody) });
   ok(sent.status === 200 && sent.body === '{"type":1}', "PING(type 1)→ 200 {type:1} pong");
   // 未配 public_key 一律 401(不裸奔)
-  const bare = makeApi({ secrets: [] });
+  const bare = makeApi({ secrets: [], env: { DISCORD_BOT_TOKEN: BOT_TOKEN, DISCORD_PUBLIC_KEY: undefined, COSPI_TOKEN: undefined } });
   setup(bare.api, {
-    bot_token: BOT_TOKEN,
     ws_factory: () => ({ sent: [], closeCount: 0, onmessage: null, onclose: null, onerror: null, send() {}, close() {} }),
     fetch: fakeFetch,
   });

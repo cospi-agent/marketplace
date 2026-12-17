@@ -8,7 +8,7 @@ L2 Runner 插件(cospi#64 Runner 协议):对接 **OpenCompute 算力/函数平�
 `deploy`/`invoke`/`remove` 为协议面,内核 #64 将消费。provider 注册名 **`opencompute`**,
 `capabilities: ["ephemeral", "deployed"]` 字面声明(能力档由内核 `pickRunner` 消费)。
 
-## 配置(plugins.json 条目,凭据全 env:VAR)
+## 配置(plugins.json 条目,凭据不进 config)
 
 ```json
 {
@@ -18,7 +18,6 @@ L2 Runner 插件(cospi#64 Runner 协议):对接 **OpenCompute 算力/函数平�
   "permissions": ["exec"],
   "config": {
     "endpoint": "https://opencompute.example.com",
-    "token": "env:OPENCOMPUTE_TOKEN",
     "mode": "async",
     "timeout_s": 60,
     "default_allow_hosts": ["api.github.com"]
@@ -29,11 +28,15 @@ L2 Runner 插件(cospi#64 Runner 协议):对接 **OpenCompute 算力/函数平�
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `endpoint` | ✓ | 平台接入点(仅 http/https;尾斜杠自动剥) |
-| `token` | ✓ | Bearer 令牌;登记一律 `"env:OPENCOMPUTE_TOKEN"`(内核 `resolveSecrets` 或插件自取 `process.env`,缺失 fail-closed) |
 | `mode` | ✗ | `"sync"`(默认,一次 HTTP 等结果)/ `"async"`(提交后轮询 `GET /tasks/:id`,长任务不吊在 HTTP 连接上) |
 | `timeout_s` | ✗ | 单次 `run` 缺省预算秒(`1..300`,默认 60);调用方 `timeoutMs` 优先 |
 | `default_allow_hosts` | ✗ | 函数未声明 `allowHosts` 时的运维兜底白名单(缺省空=零外呼) |
 | `fetch` | ✗ | 网络注入面(单测零网络);缺省 `globalThis.fetch` |
+
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
+
+- `OPENCOMPUTE_TOKEN` —— 平台 Bearer 令牌(必填,缺失装载即拒 fail-closed)。
+  供给:`cospi env set opencompute-runner:OPENCOMPUTE_TOKEN <值>`。
 
 `marketplace.json` 登记(name/description/permissions 最小化,`sha256` 由集成方 `node tools/validate.mjs --sha` 产出)由集成方完成。
 
@@ -73,8 +76,9 @@ Nebulai OpenCompute 是 DePIN 算力网(无函数执行 REST 面)。**故以下�
 
 ## 安全边界(全部 fail-closed)
 
-- **凭据零注入**:宿主明文凭据绝不进沙箱代码与请求体,只随 `Authorization` 头;配置凭据只经
-  `"env:VAR"` 引用,变量缺失装载即拒。插件自身 `api.log` 零 token 明文。
+- **凭据零注入**:宿主明文凭据绝不进沙箱代码与请求体,只随 `Authorization` 头;凭据经
+  `api.env.require("OPENCOMPUTE_TOKEN")`(`cospi env set opencompute-runner:OPENCOMPUTE_TOKEN <值>`),
+  config 不写凭据字段,缺失装载即拒。插件自身 `api.log` 零 token 明文。
 - **明文密钥检测**:`FunctionSpec` 字段与入口 `code` 在 `deploy` 前扫描(规则与内核
   `core/src/secrets.ts` issue#42/#64 同形:`sk-`/`AKIA`/`gh[pousr]_`/`xox[baprs]-`/私钥块/
   `Bearer <token>`/引号密钥/连接串/`.env` 赋值 + 凭据字段非 `env:` 引用);命中即拒 deploy 并

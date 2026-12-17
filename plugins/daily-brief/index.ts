@@ -14,7 +14,9 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/daily-brief/index.ts", "name": "daily-brief", "enabled": true,
  *     "permissions": ["cron", "submit"],
  *     "config": { "hour": 8, "channel": "feishu", "target": "oc_xxx",
- *                 "sources": { "ics_url": "https://cal.example.com/me.ics", "notes_dir": "/Users/me/notes" } } }
+ *                 "sources": { "notes_dir": "/Users/me/notes" } } }
+ *   凭据不进 config(issue#22 终态):日历订阅地址经 cospi env set daily-brief:DAILY_BRIEF_ICS_URL <值>
+ *   供给(私键 `<插件名>:<KEY>`,api.env 读取;不配跳过日程段)。
  *
  * 关键设计与不变量:
  * - 节拍:cron_s 给定=固定间隔直发;否则 hour 模式=每小时检查、命中目标小时且当日未发才推
@@ -35,9 +37,15 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "DAILY_BRIEF_ICS_URL", scope: "private", required: false, secret: true, desc: "私有日历订阅地址(整串含令牌;不配跳过日程段)" },
+  ],
+};
+
 interface SourcesConfig {
-  /** iCalendar(.ics)订阅地址(仅 http/https);给定才取日程,失败优雅降级。 */
-  ics_url?: string;
   /** 笔记目录:*.md 抽未勾选待办("- [ ]"),*.eml 抽 Subject 走邮件摘要;缺失优雅降级。 */
   notes_dir?: string;
 }
@@ -281,15 +289,16 @@ export default function setup(api: PluginApi, config: DailyBriefConfig): void {
     throw new Error("daily-brief: hour 必须是 0-23 的整数");
   }
   const sources = config?.sources ?? {};
-  if (sources.ics_url) {
+  const icsUrl = api.env.get("DAILY_BRIEF_ICS_URL"); // 私键 daily-brief:DAILY_BRIEF_ICS_URL(不配跳过日程段)
+  if (icsUrl) {
     let u: URL;
     try {
-      u = new URL(sources.ics_url);
+      u = new URL(icsUrl);
     } catch {
-      throw new Error("daily-brief: sources.ics_url 无法解析");
+      throw new Error("daily-brief: DAILY_BRIEF_ICS_URL 无法解析");
     }
     if (u.protocol !== "http:" && u.protocol !== "https:") {
-      throw new Error(`daily-brief: sources.ics_url 仅允许 http(s)(收到 ${u.protocol})`);
+      throw new Error(`daily-brief: DAILY_BRIEF_ICS_URL 仅允许 http(s)(收到 ${u.protocol})`);
     }
   }
   const doFetch: FetchLike = config?.fetch ?? ((u, i) => fetch(u, i));
@@ -318,9 +327,9 @@ export default function setup(api: PluginApi, config: DailyBriefConfig): void {
 
     // ① 今日日程(可选 ICS;未配置/失败/坏格式 → 优雅降级,不拖垮简报)
     let events: IcsEvent[] = [];
-    if (sources.ics_url) {
+    if (icsUrl) {
       try {
-        const r = await doFetch(sources.ics_url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        const r = await doFetch(icsUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         events = parseIcs(await r.text())
           .filter((e) => e.start < dayEnd && e.end > dayStart)

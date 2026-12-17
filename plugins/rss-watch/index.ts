@@ -19,6 +19,8 @@ import type { PluginApi } from "@cospi/plugin";
  *                 "interval_s": 900, "max_bytes": 524288,
  *                 "notify": { "channel": "feishu", "target": "oc_xxx" } } }
  *   (配了 config.knowledge 才把 "knowledge" 加进 permissions——声明=使用,装载时硬闸。)
+ *   凭据不进 config(issue#22 终态):私有订阅地址(整串含令牌)经 cospi env set rss-watch:RSS_FEED_URL <值>
+ *   供给,feeds 里该条目省略 url;私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 网络面硬约束:仅 http(s)(装载即校验)、只拉 config.feeds 白名单地址、AbortSignal.timeout 超时、
@@ -39,9 +41,17 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "RSS_FEED_URL", scope: "private", required: false, secret: true, desc: "私有订阅地址(整串含令牌)" },
+  ],
+};
+
 interface FeedConfig {
-  /** 订阅地址(仅 http/https,来源白名单=只拉这里列出的地址);带凭据的地址整串写 env: 引用。 */
-  url: string;
+  /** 订阅地址(仅 http/https,来源白名单=只拉这里列出的地址);私有订阅(整串含令牌)省略本字段,经 RSS_FEED_URL 供给。 */
+  url?: string;
   /** 关键词过滤:标题/正文任一命中(大小写不敏感)才入队;缺省=不过滤,全部新条目入队。 */
   keywords?: string[];
   /** 展示名(通知/触发 source 用);缺省取 URL 主机名——绝不回落明文 URL(可能带凭据)。 */
@@ -217,22 +227,25 @@ function summarize(feedName: string, e: FeedEntry): string {
 export default function setup(api: PluginApi, config: RssWatchConfig): void {
   const feeds = config?.feeds ?? [];
   if (feeds.length === 0) throw new Error("rss-watch: feeds 必填(非空数组)");
+  const envFeedUrl = api.env.get("RSS_FEED_URL"); // 私键 rss-watch:RSS_FEED_URL(私有订阅地址,条目省略 url 用它)
   const maxBytes = config?.max_bytes ?? DEFAULT_MAX_BYTES;
   const intervalS = config?.interval_s ?? 900;
   const doFetch: FetchLike = config?.fetch ?? ((u, i) => fetch(u, i));
 
-  // 装载即校验:仅 http(s),且白名单=只拉 config.feeds 里的地址。
+  // 装载即校验:仅 http(s),且白名单=只拉 config.feeds 解析出的地址。
   const specs = feeds.map((f, i) => {
+    const url = f.url ?? envFeedUrl;
+    if (!url) throw new Error(`rss-watch: feeds[${i}] 缺 url 且 RSS_FEED_URL 未供给(cospi env set rss-watch:RSS_FEED_URL <值>)`);
     let u: URL;
     try {
-      u = new URL(f.url);
+      u = new URL(url);
     } catch {
       throw new Error(`rss-watch: feeds[${i}] url 无法解析`);
     }
     if (u.protocol !== "http:" && u.protocol !== "https:") {
       throw new Error(`rss-watch: feeds[${i}] 仅允许 http(s) 订阅源(收到 ${u.protocol})`);
     }
-    return { cfg: f, id: f.name ?? u.host, hash: sha256(f.url).slice(0, 12) };
+    return { cfg: { ...f, url }, id: f.name ?? u.host, hash: sha256(url).slice(0, 12) };
   });
 
   const stateFile = join(api.stateDir, "rss-watch", "state.json");

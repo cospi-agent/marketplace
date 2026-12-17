@@ -20,7 +20,7 @@ import type { PluginApi } from "@cospi/plugin";
  *     GitHub X-Hub-Signature-256(HMAC-SHA256(secret, raw),常数时间比对);
  *     GitLab X-Gitlab-Token(与 secret 对时恒比,sha256 定长 timingSafeEqual);
  *     Gitea X-Gitea-Signature(HMAC-SHA256 hex)或 X-Gitea-Token(对时恒比)。
- *     未配 webhook_secret 则跳过验签——只用于测试/内网。
+ *     未配 GIT_SYNC_WEBHOOK_SECRET 则跳过验签——只用于测试/内网。
  *
  * 出站(stage.changed 事件 → effects 队列):
  *   本平台来源票每次 stage 变化入队一条幂等回写(once=`gs:<ticket>:<stage>`),
@@ -30,14 +30,15 @@ import type { PluginApi } from "@cospi/plugin";
  *   api.onEvent → "events";api.effect/api.onEffect → "effect";
  *   api.submit/api.findTicket/api.getTicket/api.closeTicket → "submit";api.http → "http"。
  * 市场侧适配(issue#9):请求体按 async-iterable 读(宿主 http 面契约);网络面可注入(cfg.fetch);
- * 事件载荷入票/入日志前、出站评论 body 一律 api.redact 脱敏;token 只经 env: 引用。
+ * 事件载荷入票/入日志前、出站评论 body 一律 api.redact 脱敏;凭据经 api.env 读取,config 不写凭据字段。
  *
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/git-sync.ts", "name": "git-sync", "enabled": true,
  *     "permissions": ["events", "effect", "submit", "http"],
  *     "config": { "provider": "gitlab", "api_base": "https://gitlab.example.com/api/v4",
- *                 "bot_login": "my-cospi-bot", "token": "env:GIT_PLATFORM_TOKEN",
- *                 "webhook_secret": "env:GIT_SYNC_WEBHOOK_SECRET", "dispatch_label": "cospi" } }
+ *                 "bot_login": "my-cospi-bot", "dispatch_label": "cospi" } }
+ *   凭据不进 config(issue#22 终态):cospi env set git-sync:GIT_PLATFORM_TOKEN <值>
+ *   与 git-sync:GIT_SYNC_WEBHOOK_SECRET <值>;私键 `<插件名>:<KEY>`,api.env 读取。
  */
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
@@ -46,6 +47,15 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "GIT_PLATFORM_TOKEN", scope: "private", required: false, secret: true, desc: "发 issue 评论的凭据(token,出站回写)" },
+    { name: "GIT_SYNC_WEBHOOK_SECRET", scope: "private", required: false, secret: true, desc: "webhook 验签密钥(与平台 webhook 配置一致)" },
+  ],
+};
+
 export interface GsConfig {
   /** 显式 provider:github|gitlab|gitea;缺省按 api_base/remote 自动识别。 */
   provider?: "github" | "gitlab" | "gitea" | "auto";
@@ -53,8 +63,6 @@ export interface GsConfig {
   api_base?: string;
   /** 显式托管仓 remote URL(测试/多 remote 时指定,provider 探测用)。 */
   remote?: string;
-  /** 平台访问凭据(发评论用;登记写 env: 引用)。 */
-  token?: string;
   /** 机器人登录名——防回声锚点(缺失拒绝装载)。 */
   bot_login: string;
   /** 派单标签,缺省 cospi。 */
@@ -63,8 +71,6 @@ export interface GsConfig {
   user?: string;
   /** 建票是否公开。 */
   public?: boolean;
-  /** webhook 验签密钥(登记写 env: 引用);未配跳过验签,只用于测试/内网。 */
-  webhook_secret?: string;
   /** 注入的网络面;缺省 globalThis.fetch。 */
   fetch?: FetchLike;
 }
@@ -281,6 +287,8 @@ function sendJson(res: ServerResponse, code: number, obj: unknown): void {
 
 export default function setup(api: PluginApi, cfg: GsConfig): void {
   if (!cfg?.bot_login) throw new Error("git-sync: bot_login required(防回声锚点)");
+  const token = api.env.get("GIT_PLATFORM_TOKEN"); // 私键 git-sync:GIT_PLATFORM_TOKEN(发评论用,缺省不带鉴权头)
+  const webhookSecret = api.env.get("GIT_SYNC_WEBHOOK_SECRET"); // 未配跳过验签(只用于测试/内网)
   const target = resolveProvider(cfg);
   if (target.provider === "none" || !target.base) {
     throw new Error("git-sync: provider 无法识别——显式 provider / api_base / remote 至少给一(gitlab/gitea 还需给出实例地址)");
@@ -312,7 +320,7 @@ export default function setup(api: PluginApi, cfg: GsConfig): void {
     const repo = String(p.repo ?? "");
     const issue = Number(p.issue ?? 0);
     const body = scrub(String(p.body ?? ""));
-    const req = commentRequest(provider, target.base ?? "", repo, issue, cfg.token, body);
+    const req = commentRequest(provider, target.base ?? "", repo, issue, token, body);
     const res = await doFetch(req.url, {
       signal: AbortSignal.timeout(30_000),
       method: "POST",
@@ -328,7 +336,7 @@ export default function setup(api: PluginApi, cfg: GsConfig): void {
     path: "webhook",
     handler: async (req, res) => {
       const raw = await readBody(req);
-      if (cfg.webhook_secret && !verifySignature(provider, cfg.webhook_secret, req.headers, raw)) {
+      if (webhookSecret && !verifySignature(provider, webhookSecret, req.headers, raw)) {
         sendJson(res, 401, { error: "bad signature" });
         return true;
       }

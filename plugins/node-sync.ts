@@ -23,7 +23,8 @@ import type { PluginApi } from "@cospi/plugin";
  *     "requires_host": ["local-process"], "min_core_version": "0.3.0",  // git 子进程(过渡期;声明面全量转版本对象 provider 后清零、转 edge-ok);市场清单无 transport(非渠道)
  *     "config": { "mode": "personal", "remote": "git@example.com:me/devices.git",
  *                 "main_branch": "main", "interval_s": 300, "sync_facts": true,
- *                 "overlay_paths": ["skills/", "workflows/"], "alias": "worker", "token": "env:GIT_TOKEN" } }
+ *                 "overlay_paths": ["skills/", "workflows/"], "alias": "worker" } }
+ *   凭据不进 config(issue#22 终态):cospi env set node-sync:GIT_TOKEN <值>(不配走本机 SSH);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 契约口径(cospi#76):声明面=版本对象传输(manifest + blob,按摘要取、验 hash 落位,内容取用
@@ -49,7 +50,7 @@ import type { PluginApi } from "@cospi/plugin";
  *   导入侧事实 payload 也过 api.redact(对端分片万一漏脱敏,本节点零泄漏)。
  * - 安全红线:cospi.db* / .env* / daemon.secret / runtime/tmp/ / workers/ 永不入库——提交前按待提交清单
  *   二次校验,含敏感路径即剔除并 api.log 告警;一切出站文本(JSONL 事实、wiki 正文、工单 text)先过 api.redact。
- * - Git 鉴权走本机 SSH 或 token(config.token 通常写 "env:GIT_TOKEN",缺省取 process.env.GIT_TOKEN),
+ * - Git 鉴权走本机 SSH 或 token(api.env.get("GIT_TOKEN"),缺省走本机 SSH),
  *   只进 git 子进程环境、零明文落盘;网络面是 git 子进程不经 fetch,故无 FetchLike 注入面;
  *   git 全程带超时 + GIT_TERMINAL_PROMPT=0(凭据缺失即失败,绝不挂起等输入)。
  * - 生命周期:api.every(interval_s,缺省 300) 单飞执行(上一轮未完跳过本轮),api.onStop 置停并等在途同步收尾,
@@ -87,6 +88,14 @@ interface Primitives {
   importRecords(records: SyncRecordShape[]): number;
 }
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "GIT_TOKEN", scope: "private", required: false, secret: true, desc: "Git 托管平台凭据(token;缺省走本机 SSH)" },
+  ],
+};
+
 export interface NodeSyncConfig {
   mode: "personal" | "team-overlay";
   /** Git 远端地址(裸仓路径或 URL)。 */
@@ -101,8 +110,6 @@ export interface NodeSyncConfig {
   overlay_paths?: string[];
   /** 冲突/漂移工单派单身份,缺省 worker。 */
   alias?: string;
-  /** Git 凭据,通常写 "env:GIT_TOKEN" 由内核 resolveSecrets 解析;缺省取 process.env.GIT_TOKEN。 */
-  token?: string;
 }
 
 /** sync/nodes/<node_id>/state.json:游标 + 幂等账 + 冲突/漂移账(只增不删自己那盘)。 */
@@ -193,7 +200,7 @@ export default function setup(api: PluginApi, config: NodeSyncConfig): void {
     throw new Error("node-sync: config.mode 必填且为 personal | team-overlay");
   }
   const remote = typeof config?.remote === "string" ? config.remote.trim() : "";
-  if (!remote) throw new Error("node-sync: config.remote 必填(Git 远端地址,鉴权走本机 SSH 或 env:GIT_TOKEN)");
+  if (!remote) throw new Error("node-sync: config.remote 必填(Git 远端地址,鉴权走本机 SSH 或 GIT_TOKEN)");
   const mainBranch = config.main_branch ?? "main";
   const intervalS = config.interval_s ?? 300;
   if (!Number.isFinite(intervalS) || intervalS <= 0) throw new Error("node-sync: config.interval_s 需为正数秒");
@@ -205,7 +212,7 @@ export default function setup(api: PluginApi, config: NodeSyncConfig): void {
   }
   const overlayBases = overlayPaths.map((p) => p.replace(/\/+$/, "")); // 白名单匹配基(仓内相对)
   const alias = config.alias ?? "worker";
-  const token = config.token ?? process.env.GIT_TOKEN ?? "";
+  const token = api.env.get("GIT_TOKEN") ?? ""; // 私键 node-sync:GIT_TOKEN(缺省走本机 SSH 兜底)
   const ownBranch = prim.role === "primary" ? mainBranch : `device/${prim.nodeId}`;
   if (prim.role === "satellite" && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(prim.nodeId)) {
     throw new Error(`node-sync: api.node.node_id 需为 [A-Za-z0-9][A-Za-z0-9._-]*(device 分支名用):${prim.nodeId}`);

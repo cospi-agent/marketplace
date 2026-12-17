@@ -35,15 +35,15 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 });
 
 state.identities = [{ provider: "mattermost", external_id: "U2", person_id: "pU2" }];
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { MM_BOT_TOKEN: BOT_TOKEN, MM_OUTGOING_TOKEN: OUT_TOKEN, COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
   server_url: "https://mm.example.com/",
-  bot_token: BOT_TOKEN,
-  outgoing_token: OUT_TOKEN,
   team_id: "t1",
   allow_users: ["U200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 
@@ -68,7 +68,7 @@ const base = { token: OUT_TOKEN, team_id: "t1", team_domain: "acme", user_name: 
 }
 {
   // 未配置 outgoing_token 一律 401(不裸奔)
-  const bare = makeApi({ secrets: [] });
+  const bare = makeApi({ secrets: [], env: { MM_BOT_TOKEN: undefined, MM_OUTGOING_TOKEN: undefined, COSPI_TOKEN: undefined } });
   setup(bare.api, { server_url: "https://mm.example.com", fetch: fakeFetch });
   const h = bare.calls.http.find((x) => x.path === "webhook");
   const { req, res: r, url, sent } = makeReqRes({ method: "POST", url: "/webhook", body: form({ ...base, channel_id: "C1", user_id: "U1", text: "hi" }) });

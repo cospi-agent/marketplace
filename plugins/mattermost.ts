@@ -8,13 +8,19 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "MM_BOT_TOKEN", scope: "private", required: false, secret: true, desc: "Bot 账号令牌(出站发帖用)" },
+    { name: "MM_OUTGOING_TOKEN", scope: "private", required: false, secret: true, desc: "Outgoing Webhook 验签 token(未配一律 401)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface MattermostConfig {
   /** Mattermost 服务地址(如 https://mm.example.com)。 */
   server_url: string;
-  /** Bot 账号 Token(登记写 "env:MM_BOT_TOKEN"),出站发帖用。 */
-  bot_token?: string;
-  /** Outgoing Webhook Token(登记写 "env:MM_OUTGOING_TOKEN");未配置一律 401,不裸奔。 */
-  outgoing_token?: string;
   /** 团队 id 旁证:配置后校验载荷 team_id,不匹配拒绝(防串团队);无 channel_type 时辅助判定。 */
   team_id?: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
@@ -23,8 +29,6 @@ interface MattermostConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -51,10 +55,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/mattermost.ts", "name": "mattermost", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Outgoing Webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "server_url": "https://mm.example.com", "bot_token": "env:MM_BOT_TOKEN",
- *                 "outgoing_token": "env:MM_OUTGOING_TOKEN", "team_id": "abcd1234",
+ *     "config": { "server_url": "https://mm.example.com", "team_id": "abcd1234",
  *                 "allow_users": ["xk9q1e0r5y"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set mattermost:MM_BOT_TOKEN <值>
+ *   (验签再 set mattermost:MM_OUTGOING_TOKEN);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 入站为 Outgoing Webhook(form 编码,Content Type 保持默认):token 必须等于 outgoing_token,
@@ -74,6 +79,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   零重依赖;不注册 Incoming Webhook 回调 URL(出站统一走 bot REST,方向单一)。
  */
 export default function setup(api: PluginApi, config: MattermostConfig): void {
+  const botToken = api.env.get("MM_BOT_TOKEN"); // 私键 mattermost:MM_BOT_TOKEN(可选,缺省禁出站)
+  const outgoingToken = api.env.get("MM_OUTGOING_TOKEN"); // 未配一律 401,不裸奔
   if (!config?.server_url) throw new Error("mattermost: server_url 必填");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const serverUrl = config.server_url.replace(/\/+$/, "");
@@ -93,8 +100,8 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -165,10 +172,10 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`mattermost: bad target "${target}" (want dm:<channel_id>|group:<channel_id>)`);
-    if (!config.bot_token) throw new Error("mattermost: bot_token 未配置,无法出站");
+    if (!botToken) throw new Error("mattermost: MM_BOT_TOKEN 未配置,无法出站");
     const r = await doFetch(`${serverUrl}/api/v4/posts`, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.bot_token}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${botToken}`, "content-type": "application/json" },
       body: JSON.stringify({ channel_id: id, message: api.redact(text).text }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -252,7 +259,7 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
       const rawBody = await readBody(req as unknown as RawReq);
       const form = new URLSearchParams(rawBody);
       const got = form.get("token") ?? "";
-      if (!config.outgoing_token || got !== config.outgoing_token) {
+      if (!outgoingToken || got !== outgoingToken) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: "unauthorized" }));
         return true;

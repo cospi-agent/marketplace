@@ -16,15 +16,15 @@ Git 托管变更单(MR/PR)多 provider 出站插件。消费 `create_mr` 效果:
 | --- | --- | --- |
 | `repo` | ✓ | 仓库 slug,`owner/name` 形态 |
 | `base` | | 目标分支,缺省 `main` |
-| `token` | | 平台访问凭据;只在本插件内拼鉴权头,不进命令行/日志。登记写 `env:GIT_PLATFORM_TOKEN` |
+| `GIT_PLATFORM_TOKEN`(env) | | 平台访问凭据;只在本插件内拼鉴权头,不进命令行/日志。`cospi env set git-mr:GIT_PLATFORM_TOKEN <值>` 供给,凭据不进 config |
 | `provider` | | `github` / `gitlab` / `gitea` / `none` / `auto`(缺省):显式指定 > 按 `api_base` 形态 > 按托管仓 origin remote URL 自动识别 > 纯 Git |
 | `api_base` | | 显式 API base(**全量路径**,自建实例/GHE,如 `https://gh.corp.example/api/v3`);缺省按 provider 从 remote 推导。显式 `provider: "gitlab"/"gitea"` 时请成对给 `api_base`(此时不从 `remote` 推导,与主仓同形) |
 | `remote` | | 显式托管仓 remote URL(多 remote/测试场景);缺省读 `<stateDir>/runtime/repos/<repo>` 的 origin |
 | `fetch` | | 测试注入的网络面(部署无需配置),缺省 `globalThis.fetch` |
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-- `env:GIT_PLATFORM_TOKEN` —— 托管平台访问凭据(创建/查询变更单)。纯 Git 模式(`provider: "none"` 或 remote 无法识别)不需要。
+- `GIT_PLATFORM_TOKEN` —— 托管平台访问凭据(创建/查询变更单)。纯 Git 模式(`provider: "none"` 或 remote 识别)不需要,缺省不带鉴权头。供给:`cospi env set git-mr:GIT_PLATFORM_TOKEN <值>`。
 
 ## 行为契约
 
@@ -36,7 +36,7 @@ Git 托管变更单(MR/PR)多 provider 出站插件。消费 `create_mr` 效果:
 
 ## 安全边界
 
-- token 只进 HTTPS 请求头(且仅当配置了才带);git 子进程只跑 `remote get-url`/`push`,token 走 env:/credential helper,绝不进命令行与日志。
+- token 只进 HTTPS 请求头(且仅当供给了才带);git 子进程只跑 `remote get-url`/`push`,token 走 credential helper,绝不进命令行与日志。凭据经 `api.env.get("GIT_PLATFORM_TOKEN")`,config 不写凭据字段。
 - 出站文本(title/description/summary)一律 `api.redact` 过引擎凭据名单后才进网络 body/回执——明文密钥不随变更单第二次出门。
 - 平台 API 只在本插件内;纯 Git 模式零 API 面。
 
@@ -53,13 +53,14 @@ plugins.json 条目(config 全量,凭据零明文):
   "config": {
     "repo": "your-org/your-repo",
     "base": "main",
-    "token": "env:GIT_PLATFORM_TOKEN",
     "provider": "auto",
     "api_base": "",
     "remote": ""
   }
 }
 ```
+
+凭据不进 config:`cospi env set git-mr:GIT_PLATFORM_TOKEN <值>`(纯 Git 模式不需要)。
 
 自建 GHE/GitLab 实例示例(`api_base` 显式指向实例):
 
@@ -72,12 +73,13 @@ plugins.json 条目(config 全量,凭据零明文):
   "config": {
     "repo": "your-org/your-repo",
     "base": "develop",
-    "token": "env:GIT_PLATFORM_TOKEN",
     "provider": "github",
     "api_base": "https://gh.corp.example.com/api/v3"
   }
 }
 ```
+
+凭据同上:`cospi env set git-mr:GIT_PLATFORM_TOKEN <值>`。
 
 ## 与主仓行为差异
 

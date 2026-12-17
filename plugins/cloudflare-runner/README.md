@@ -10,7 +10,7 @@ L2 Runner 插件(cospi#64 Runner 协议):由主仓 `plugins/cfworker.ts` + `cf/r
 provider 注册名 **`cloudflare`**(主仓旧内置注册名为 `cf`,并存期互不覆盖——`ExecRegistry` 重名即拒),
 `capabilities: ["ephemeral", "deployed"]` 字面声明。
 
-## 配置(plugins.json 条目,凭据全 env:VAR)
+## 配置(plugins.json 条目,凭据不进 config)
 
 ```json
 {
@@ -20,7 +20,6 @@ provider 注册名 **`cloudflare`**(主仓旧内置注册名为 `cf`,并存期�
   "permissions": ["exec"],
   "config": {
     "base": "https://cospi-runner.example.workers.dev",
-    "token": "env:COSPI_CF_TOKEN",
     "mode": "async",
     "timeout_s": 60,
     "default_allow_hosts": ["api.github.com"]
@@ -31,15 +30,19 @@ provider 注册名 **`cloudflare`**(主仓旧内置注册名为 `cf`,并存期�
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `base` | ✗ | cf-runner 基址(缺省 `http://127.0.0.1:8787`,即 `wrangler dev` 本地) |
-| `token` | ✓ | `RUNNER_TOKEN` 同值 bearer 令牌;登记一律 **`"env:COSPI_CF_TOKEN"`**(统一命名,替代旧 `cfworker` 习惯;缺失 fail-closed) |
 | `mode` | ✗ | `"sync"`(默认)/ `"async"`(提交后轮询 `GET /tasks/:id`) |
 | `timeout_s` | ✗ | 单次 `run` 缺省预算秒(`1..300`,默认 60);调用方 `timeoutMs` 优先 |
 | `default_allow_hosts` | ✗ | 函数未声明 `allowHosts` 时的运维兜底白名单(缺省空=零外呼) |
 | `fetch` | ✗ | 网络注入面(单测零网络);缺省 `globalThis.fetch` |
 
-与主仓旧 `cfworker` 配置的差异(迁移升级,平滑点):`token` 统一 `env:COSPI_CF_TOKEN`;
-`poll_timeout_s` 移除(预算统一为 `timeoutMs`/`timeout_s` **全程**总预算);`mode` 语义不变。
-`marketplace.json` 登记由集成方完成。
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
+
+- `COSPI_CF_TOKEN` —— `RUNNER_TOKEN` 同值 bearer 令牌(统一命名,替代旧 `cfworker` 习惯;
+  必填,缺失装载即拒 fail-closed)。供给:`cospi env set cloudflare-runner:COSPI_CF_TOKEN <值>`。
+
+与主仓旧 `cfworker` 配置的差异(迁移升级,平滑点):凭据不进 config,`cospi env set`
+供给 `COSPI_CF_TOKEN`;`poll_timeout_s` 移除(预算统一为 `timeoutMs`/`timeout_s` **全程**总预算);
+`mode` 语义不变。`marketplace.json` 登记由集成方完成。
 
 ## Runner 协议面(与 cf-runner 线协议一一对应)
 
@@ -79,7 +82,7 @@ npx wrangler login
 npx wrangler d1 create cospi-runner           # database_id 填回 cf-runner/wrangler.jsonc
 npx wrangler r2 bucket create cospi-runner-artifacts
 cd plugins/cloudflare-runner/cf-runner
-npx wrangler secret put RUNNER_TOKEN          # 强随机串;主机侧经 env:COSPI_CF_TOKEN 引用同值
+npx wrangler secret put RUNNER_TOKEN          # 强随机串;主机侧经 cospi env set cloudflare-runner:COSPI_CF_TOKEN <值> 供给同值
 # 编辑 wrangler.jsonc vars.CAP_HOSTS:逗号分隔外联 host 白名单(硬上限,默认 api.github.com)
 npx wrangler d1 execute cospi-runner --remote --file schema.sql   # task + fn 两表
 npx wrangler deploy
@@ -92,7 +95,7 @@ npx wrangler deploy
 - **外联双层白名单**:ephemeral 走运维 `CAP_HOSTS`;固化函数走 `allowHosts ∩ CAP_HOSTS`;
   制品单向 R2→主机回读(≤128KB/个,名 `[A-Za-z0-9._-]{1,80}`)。
 - **凭据零注入**:token 只随 `Authorization` 头(定长比对验鉴权),请求体/沙箱输入/`api.log` 零明文;
-  配置只经 `"env:COSPI_CF_TOKEN"`,缺失装载即拒。
+  凭据经 `api.env.require("COSPI_CF_TOKEN")`(`cospi env set cloudflare-runner:COSPI_CF_TOKEN <值>`),config 不写凭据字段,缺失装载即拒。
 - **明文密钥检测**:`FunctionSpec`/入口 `code` 在 `deploy` 前扫描(与内核 `core/src/secrets.ts`
   issue#42/#64 同形),命中拒 deploy 并 `api.log`,零回显;function.json/函数代码禁明文密钥。
 - **上限越界拒**:`timeoutMs`/`maxArtifactBytes`/`code`/函数名/entry 形制越界一律拒(见上表)。

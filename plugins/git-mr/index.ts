@@ -20,8 +20,9 @@ import type { PluginApi } from "@cospi/plugin";
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/git-mr.ts", "name": "git-mr", "enabled": true,
  *     "permissions": ["effect"],
- *     "config": { "repo": "your-org/your-repo", "base": "main", "token": "env:GIT_PLATFORM_TOKEN",
- *                 "provider": "auto" } }
+ *     "config": { "repo": "your-org/your-repo", "base": "main", "provider": "auto" } }
+ *   凭据不进 config(issue#22 终态):cospi env set git-mr:GIT_PLATFORM_TOKEN <值>
+ *   (纯 Git 模式不需要);私键 `<插件名>:<KEY>`,api.env 读取。
  */
 
 /** 可注入网络面(测试零网络)。 */
@@ -30,13 +31,19 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "GIT_PLATFORM_TOKEN", scope: "private", required: false, secret: true, desc: "托管平台访问凭据(创建/查询变更单;纯 Git 模式不需要)" },
+  ],
+};
+
 export interface GitMrConfig {
   /** 仓库 slug(owner/name)。 */
   repo: string;
   /** 目标分支,缺省 main。 */
   base?: string;
-  /** 平台访问凭据(只在本插件内拼 header;建议 config 里走 env: 引用)。 */
-  token?: string;
   /** 显式 provider:github|gitlab|gitea|none;缺省按 api_base/remote 自动识别。 */
   provider?: "github" | "gitlab" | "gitea" | "none" | "auto";
   /** 显式 API base(自建实例/GHE);缺省按 provider 从 remote 推导。 */
@@ -78,6 +85,7 @@ function apiBaseFor(provider: Provider, origin: string, explicit?: string): stri
 
 export default function setup(api: PluginApi, cfg: GitMrConfig): void {
   if (!cfg?.repo || !/^[^\s/]+\/[^\s/]+$/.test(cfg.repo)) throw new Error("git-mr: repo 必填(owner/name)");
+  const token = api.env.get("GIT_PLATFORM_TOKEN"); // 私键 git-mr:GIT_PLATFORM_TOKEN(纯 Git 模式不需要,缺省不带鉴权头)
   const doFetch: FetchLike = cfg.fetch ?? ((u, i) => fetch(u, i));
   const owner = cfg.repo.split("/")[0] ?? "";
   /** 市场侧出口脱敏(issue#9):出站文本一律过引擎凭据名单,明文密钥不再随变更单第二次出门。 */
@@ -145,13 +153,13 @@ export default function setup(api: PluginApi, cfg: GitMrConfig): void {
 
     const auth: Record<string, string> =
       target.provider === "gitlab"
-        ? { "private-token": cfg.token ?? "" }
+        ? { "private-token": token ?? "" }
         : target.provider === "gitea"
-          ? { authorization: `token ${cfg.token ?? ""}` }
-          : { authorization: `Bearer ${cfg.token ?? ""}` };
+          ? { authorization: `token ${token ?? ""}` }
+          : { authorization: `Bearer ${token ?? ""}` };
     const headers = (extra: Record<string, string>): Record<string, string> => ({
       accept: target.provider === "github" ? "application/vnd.github+json" : "application/json",
-      ...(cfg.token ? auth : {}),
+      ...(token ? auth : {}),
       ...extra,
     });
     const enc = encodeURIComponent;

@@ -12,11 +12,18 @@ type FetchLike = (
 /** 可注入 JWT 验签面(测试零网络/零密钥):返回 {ok, sub}。 */
 type JwtVerifier = (token: string) => Promise<{ ok: boolean; sub?: string }> | { ok: boolean; sub?: string };
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "GCAM_VERIFY_TOKEN", scope: "private", required: false, secret: true, desc: "兜底校验令牌(JWT 验签失败后比对 payload.token)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface GoogleChatConfig {
   /** 出站 incoming webhook 地址(最简出站实现);未配置则 send 抛错。 */
   webhook_url?: string;
-  /** 兜底校验令牌(登记写 "env:GCAM_VERIFY_TOKEN");JWT 验签失败后比对 payload.token。 */
-  verification_token?: string;
   /** 验签用 JWKS 地址;缺省 Google 公钥集(chat@system.gserviceaccount.com)。 */
   jwks_url?: string;
   /** space 白名单(缺省全部);白名单外的 space 直接忽略。 */
@@ -27,8 +34,6 @@ interface GoogleChatConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   /** 可注入 JWT 验签面(测试零密钥);缺省拉 jwks_url 验 RS256 + exp。 */
   verify_jwt?: JwtVerifier;
   fetch?: FetchLike;
@@ -70,10 +75,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(HTTP app events 短请求入站);市场清单 transport=webhook
  *     "config": { "webhook_url": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=…&token=…",
- *                 "verification_token": "env:GCAM_VERIFY_TOKEN",
  *                 "space_ids": ["spaces/AAA"], "allow_users": ["users/1234"],
  *                 "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set googlechat:GCAM_VERIFY_TOKEN <值>(可选兜底令牌);
+ *   私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 验签:优先 Authorization: Bearer <JWT>(可注入 config.verify_jwt,缺省拉 jwks_url 用
@@ -99,6 +105,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 最简面(REST spaces.messages 出站留待后续),验签面可注入以便零密钥测试。
  */
 export default function setup(api: PluginApi, config: GoogleChatConfig): void {
+  const verificationToken = api.env.get("GCAM_VERIFY_TOKEN"); // 私键 googlechat:GCAM_VERIFY_TOKEN(可选兜底,缺省只走 JWT)
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const triggerWords = config.trigger_words ?? ["/cospi"];
   const spaceIds = config.space_ids && config.space_ids.length > 0 ? new Set(config.space_ids) : null;
@@ -117,8 +124,8 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -324,9 +331,9 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
       }
       if (!authed) {
         authed =
-          typeof config.verification_token === "string" &&
-          config.verification_token !== "" &&
-          event.token === config.verification_token;
+          typeof verificationToken === "string" &&
+          verificationToken !== "" &&
+          event.token === verificationToken;
       }
       if (!authed) {
         res.writeHead(401, { "content-type": "application/json" });

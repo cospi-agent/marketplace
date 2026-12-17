@@ -38,14 +38,16 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 });
 
 state.identities = [{ provider: "googlechat", external_id: "users/100", person_id: "p1" }];
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  // env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+  env: { GCAM_VERIFY_TOKEN: "vtoken", COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
   webhook_url: WEBHOOK,
-  verification_token: "vtoken",
   space_ids: ["spaces/AAA", "spaces/dm-XYZ"],
   allow_users: ["users/allow"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   verify_jwt: async (tok) => (tok === "good-jwt" ? { ok: true, sub: "users/jwt" } : { ok: false }),
   fetch: fakeFetch,
 });
@@ -175,9 +177,9 @@ function msgEvent({ name, text, sender = "users/100", space = "spaces/AAA", type
   ok(!threw, "⑤onStop 不抛");
 }
 
-// 未配 verification_token 时兜底不放行(不裸奔)
+// GCAM_VERIFY_TOKEN 未供给(env 已声明未供给)时兜底不放行(不裸奔)
 {
-  const bare = makeApi({ secrets: [] });
+  const bare = makeApi({ secrets: [], env: { GCAM_VERIFY_TOKEN: undefined, COSPI_TOKEN: undefined } });
   setup(bare.api, { webhook_url: WEBHOOK, verify_jwt: async () => ({ ok: false }), fetch: fakeFetch });
   const h = bare.calls.http.find((x) => x.path === "events");
   const { req, res: r, url, sent } = makeReqRes({
@@ -186,7 +188,7 @@ function msgEvent({ name, text, sender = "users/100", space = "spaces/AAA", type
     body: msgEvent({ name: "spaces/AAA/messages/m9", text: "hello", token: "vtoken" }),
   });
   await h.handler(req, r, url);
-  ok(sent.status === 401 && bare.calls.ingest.length === 0, "未配 verification_token → 常量 token 不放行,401");
+  ok(sent.status === 401 && bare.calls.ingest.length === 0, "GCAM_VERIFY_TOKEN 未供给 → 常量 token 不放行,401");
 }
 
 finish();

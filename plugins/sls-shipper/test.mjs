@@ -8,25 +8,21 @@ import { makeApi, mockFetch, res, ok, flush as settle, finish } from "../../test
 
 const { default: setup, maskSecrets } = await import("./index.ts");
 
-// 假凭据(仅测试内存;登记/env: 引用,README 零明文)
+// 假凭据(仅测试内存;cospi env set 供给,README 零明文)
 const AK_ID = "sls-test-akid-probe-000";
 const AK_SECRET = "sls-test-aksecret-probe-000";
-process.env.SLS_ACCESS_KEY_ID = AK_ID;
-process.env.SLS_ACCESS_KEY_SECRET = AK_SECRET;
 
 let nowMs = Date.UTC(2026, 11, 17, 8, 0, 0);
 const T0_ISO = "2026-12-17T08:00:00.000Z";
 
 // ---- 夹具 ----
-function shipper(cfg = {}, { secrets = [], handler } = {}) {
-  const { api, calls, stateDir } = makeApi({ secrets });
+function shipper(cfg = {}, { secrets = [], handler, env } = {}) {
+  const { api, calls, stateDir } = makeApi({ secrets, env: env ?? { SLS_ACCESS_KEY_ID: AK_ID, SLS_ACCESS_KEY_SECRET: AK_SECRET } });
   const fake = mockFetch(handler ?? (() => res(200, {})));
   setup(api, {
     project: "cospi-prod",
     logstore: "cospi-events",
     region: "cn-hangzhou",
-    access_key_id: "env:SLS_ACCESS_KEY_ID",
-    access_key_secret: "env:SLS_ACCESS_KEY_SECRET",
     fetch: fake.fetch,
     now: () => nowMs,
     ...cfg,
@@ -38,8 +34,8 @@ const emit = async (calls, type, subject, data = {}, ts = T0_ISO) => {
   for (const fn of calls.onEvent) await fn({ ts, type, subject, data });
 };
 
-const rejects = (cfg, msg) => {
-  const { api } = makeApi();
+const rejects = (cfg, msg, env = { SLS_ACCESS_KEY_ID: AK_ID, SLS_ACCESS_KEY_SECRET: AK_SECRET }) => {
+  const { api } = makeApi({ env });
   let threw = false;
   try {
     setup(api, { ...cfg });
@@ -156,15 +152,26 @@ rejects({ project: "p" }, "缺 logstore → 装载即拒");
 rejects({ project: "p", logstore: "l", region: "cn-hangzhou", mode: "bogus" }, "mode 非法 → 装载即拒");
 rejects({ project: "p", logstore: "l", endpoint: "ftp://example.invalid" }, "endpoint 非 http(s) → 装载即拒");
 rejects({ project: "p", logstore: "l" }, "无 endpoint 且无 region → 装载即拒");
-rejects({ project: "p", logstore: "l", region: "cn-hangzhou" }, "sign 模式缺 access_key_id → 装载即拒");
 rejects(
-  { project: "p", logstore: "l", region: "cn-hangzhou", access_key_id: "env:SLS_MISSING_AK_PROBE", access_key_secret: "env:SLS_ACCESS_KEY_SECRET" },
-  "env: 变量缺失 → fail-closed 装载即拒",
-);
-rejects(
-  { project: "p", logstore: "l", region: "cn-hangzhou", access_key_id: "env:SLS_ACCESS_KEY_ID", access_key_secret: "env:SLS_ACCESS_KEY_SECRET", batch_max: 0 },
+  { project: "p", logstore: "l", region: "cn-hangzhou", batch_max: 0 },
   "batch_max 越界 → 装载即拒",
 );
+{
+  // sign 模式缺 AK/SK(已声明未供给)→ 抛可行动错误(cospi env set 指引);webtracking 免签不受影响
+  const { api } = makeApi({ env: { SLS_ACCESS_KEY_ID: undefined, SLS_ACCESS_KEY_SECRET: AK_SECRET } });
+  let err = "";
+  try {
+    setup(api, { project: "p", logstore: "l", region: "cn-hangzhou" });
+  } catch (e) {
+    err = String(e.message);
+  }
+  ok(err.includes("cospi env set") && err.includes("SLS_ACCESS_KEY_ID"), `sign 模式缺 AK → 抛可行动错误(${err.slice(0, 40)})`);
+}
+{
+  const { api, calls } = makeApi({ env: { SLS_ACCESS_KEY_ID: undefined, SLS_ACCESS_KEY_SECRET: undefined } });
+  setup(api, { project: "p", logstore: "l", region: "cn-hangzhou", mode: "webtracking" });
+  ok(calls.every.length === 1, "webtracking 免签模式不读 AK/SK,正常装载");
+}
 
 // ---- ①sign 请求形:URL/头/签名/批量 body ----
 {

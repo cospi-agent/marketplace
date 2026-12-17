@@ -12,11 +12,17 @@ type FetchLike = (
 /** 可注入 JWT 验签面(测试零网络/零密钥):返回 {ok, appid}。 */
 type TeamsJwtVerifier = (token: string) => Promise<{ ok: boolean; appid?: string }> | { ok: boolean; appid?: string };
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "TEAMS_APP_ID", scope: "private", required: true, desc: "应用(机器人)ID(app_id,验签 aud 与 OAuth client_id)" },
+    { name: "TEAMS_APP_PASSWORD", scope: "private", required: true, secret: true, desc: "应用密码(OAuth client_credentials)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface MsTeamsConfig {
-  /** 应用(机器人)ID(登记写 "env:TEAMS_APP_ID");验签 aud 与 OAuth client_id 都用它。 */
-  app_id: string;
-  /** 应用密码(登记写 "env:TEAMS_APP_PASSWORD"),OAuth client_credentials 用。 */
-  app_password: string;
   /** 租户(缺省 "botframework" 多租户;可给具体 tenant guid)。 */
   tenant_id?: string;
   /** 可注入 JWT 验签面(测试零密钥);缺省拉 Bot Framework OpenID 公钥集验 RS256 + aud=app_id。 */
@@ -29,8 +35,6 @@ interface MsTeamsConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -65,10 +69,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/msteams.ts", "name": "msteams", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Activity 短请求入站);市场清单 transport=webhook
- *     "config": { "app_id": "env:TEAMS_APP_ID", "app_password": "env:TEAMS_APP_PASSWORD",
- *                 "tenant_id": "botframework", "api_base": "https://smba.trafficmanager.net",
+ *     "config": { "tenant_id": "botframework", "api_base": "https://smba.trafficmanager.net",
  *                 "allow_users": ["29:abc"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set msteams:TEAMS_APP_ID <值>
+ *   (应用密码再 set msteams:TEAMS_APP_PASSWORD);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 验签:入站 activity 必须带 Authorization: Bearer <JWT>(可注入 config.verify_jwt;缺省拉
@@ -94,7 +99,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * JWT 验签面可注入以便零密钥测试。
  */
 export default function setup(api: PluginApi, config: MsTeamsConfig): void {
-  if (!config?.app_id || !config.app_password) throw new Error("msteams: app_id/app_password 必填");
+  const appId = api.env.require("TEAMS_APP_ID"); // 私键 msteams:TEAMS_APP_ID(缺=装载闸先拦,require 兜底 fail-loud)
+  const appPassword = api.env.require("TEAMS_APP_PASSWORD");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const apiBase = (config.api_base ?? "https://smba.trafficmanager.net").replace(/\/+$/, "");
   const tenant = config.tenant_id ?? "botframework";
@@ -114,8 +120,8 @@ export default function setup(api: PluginApi, config: MsTeamsConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -220,7 +226,7 @@ export default function setup(api: PluginApi, config: MsTeamsConfig): void {
       const exp = typeof payload.exp === "number" ? payload.exp : 0;
       if (exp && Date.now() / 1000 > exp) return { ok: false };
       const aud = String(payload.aud ?? "").replace(/^api:\/\//, "");
-      if (aud !== config.app_id) return { ok: false };
+      if (aud !== appId) return { ok: false };
       return { ok: true, appid: String(payload.appid ?? payload.azp ?? aud) };
     } catch {
       return { ok: false };
@@ -241,8 +247,8 @@ export default function setup(api: PluginApi, config: MsTeamsConfig): void {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: config.app_id,
-        client_secret: config.app_password,
+        client_id: appId,
+        client_secret: appPassword,
         grant_type: "client_credentials",
         scope: "https://api.botframework.com/.default",
       }).toString(),

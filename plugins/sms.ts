@@ -9,11 +9,18 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "SMS_AUTH_TOKEN", scope: "private", required: true, secret: true, desc: "Twilio Auth Token(验签与 REST 鉴权)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface SmsConfig {
   /** Twilio Account SID(发消息路径段与 Basic 鉴权用户名,登记写明文 id)。 */
   account_sid: string;
-  /** Twilio Auth Token(登记写 "env:SMS_AUTH_TOKEN",装载时解析成明文);验签与 REST 鉴权用。 */
-  auth_token: string;
   /** 出站短信主叫号码(登记写明文号码)。 */
   from_number: string;
   /** Twilio 兼容 REST 根;缺省 https://api.twilio.com/2010-04-01。 */
@@ -22,8 +29,6 @@ interface SmsConfig {
   allow_users?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -36,10 +41,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/sms.ts", "name": "sms", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Twilio 兼容 webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "account_sid": "ACxxxx", "auth_token": "env:SMS_AUTH_TOKEN",
- *                 "from_number": "+15550001111",
+ *     "config": { "account_sid": "ACxxxx", "from_number": "+15550001111",
  *                 "allow_users": ["+15550002222"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set sms:SMS_AUTH_TOKEN <值>
+ *   (daemon 受信面再 set sms:COSPI_TOKEN,不配读 <stateDir>/daemon.secret);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 验签:X-Twilio-Signature 必须等于 base64(hmac_sha1(auth_token, <完整请求 URL> +
@@ -61,9 +67,10 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 边界说明:只做 Twilio 兼容短信收发(MMS/状态回执/彩信不处理);不做 TwiML 语音与号码购买面。
  */
 export default function setup(api: PluginApi, config: SmsConfig): void {
-  if (!config?.account_sid || !config?.auth_token || !config?.from_number) {
-    throw new Error("sms: account_sid/auth_token/from_number 必填");
+  if (!config?.account_sid || !config?.from_number) {
+    throw new Error("sms: account_sid/from_number 必填");
   }
+  const authToken = api.env.require("SMS_AUTH_TOKEN"); // 私键 sms:SMS_AUTH_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const apiBase = (config.api_base ?? "https://api.twilio.com/2010-04-01").replace(/\/+$/, "");
 
@@ -81,8 +88,8 @@ export default function setup(api: PluginApi, config: SmsConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -153,7 +160,7 @@ export default function setup(api: PluginApi, config: SmsConfig): void {
     let material = fullUrl;
     const entries = [...params.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     for (const [k, v] of entries) material += k + v;
-    return createHmac("sha1", config.auth_token).update(material, "utf8").digest("base64");
+    return createHmac("sha1", authToken).update(material, "utf8").digest("base64");
   }
   function sigOk(got: string, want: string): boolean {
     const a = Buffer.from(got, "utf8");
@@ -166,7 +173,7 @@ export default function setup(api: PluginApi, config: SmsConfig): void {
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`sms: bad target "${target}" (want dm:<phone>)`);
-    const auth = Buffer.from(`${config.account_sid}:${config.auth_token}`, "utf8").toString("base64");
+    const auth = Buffer.from(`${config.account_sid}:${authToken}`, "utf8").toString("base64");
     const r = await doFetch(`${apiBase}/${config.account_sid}/Messages.json`, {
       method: "POST",
       headers: { authorization: `Basic ${auth}`, "content-type": "application/x-www-form-urlencoded" },

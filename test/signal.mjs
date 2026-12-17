@@ -97,7 +97,7 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 {
   let threw = false;
   try {
-    setup(makeApi().api, { command: "signal-cli" });
+    setup(makeApi({ env: { COSPI_TOKEN: undefined } }).api, { command: "signal-cli" });
   } catch {
     threw = true;
   }
@@ -108,13 +108,12 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 state.identities = [{ provider: "signal", external_id: "+15550001", person_id: "p1" }];
 const child = makeFakeChild();
 const spawnCalls = [];
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { COSPI_TOKEN: "daemon-tok" } });
 setup(api, {
   command: "signal-cli",
   account: "+8613800138000",
   allow_users: ["+15550009"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   spawn: (cmd, args) => {
     spawnCalls.push({ cmd, args });
     return child;
@@ -294,11 +293,10 @@ ok(
 // ⑦ 子进程异常退出只 log 不崩插件
 {
   const child2 = makeFakeChild();
-  const inst2 = makeApi({ secrets: [] });
+  const inst2 = makeApi({ secrets: [], env: { COSPI_TOKEN: "daemon-tok" } });
   setup(inst2.api, {
     account: "+8613800138000",
     daemon_url: "http://127.0.0.1:3999",
-    daemon_token: "daemon-tok",
     spawn: () => child2,
     fetch: fakeFetch,
   });

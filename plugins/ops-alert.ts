@@ -11,11 +11,11 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/ops-alert.ts", "name": "ops-alert", "enabled": true,
  *     "permissions": ["events", "effect"],
  *     "config": {
- *       "webhook_url": "env:OPS_ALERT_WEBHOOK",
  *       "cooldown_s": 300,
  *       "events": ["asset.drift", "budget.soft", "stage.changed"],
  *       "min_failures": 3
  *     } }
+ *   凭据不进 config(issue#22 终态):cospi env set ops-alert:OPS_ALERT_WEBHOOK <值>;私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 能力面对账:events=api.onEvent 订阅域事件,effect=api.effect 入队告警 + api.onEffect("alert")
@@ -40,9 +40,15 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "OPS_ALERT_WEBHOOK", scope: "private", required: true, secret: true, desc: "告警卡片投递的 Webhook 地址(webhook_url,自带鉴权路径)" },
+  ],
+};
+
 interface OpsAlertConfig {
-  /** 告警投递目标(文档示例 "env:OPS_ALERT_WEBHOOK"),代码零明文。 */
-  webhook_url: string;
   /** 同键告警冷却窗口(秒),缺省 300。 */
   cooldown_s?: number;
   /** 监听的域事件类型白名单,缺省 ["asset.drift","budget.soft","stage.changed"]。 */
@@ -64,7 +70,7 @@ interface OpsAlertState {
 const MAX_ENTRIES = 512; // 无界表上限:超出淘汰最早项
 
 export default function setup(api: PluginApi, config: OpsAlertConfig): void {
-  if (!config?.webhook_url) throw new Error("ops-alert: webhook_url 必填(告警投递目标)");
+  const webhookUrl = api.env.require("OPS_ALERT_WEBHOOK"); // 私键 ops-alert:OPS_ALERT_WEBHOOK(缺=装载闸先拦,require 兜底 fail-loud)
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const cooldownMs = (config.cooldown_s ?? 300) * 1000;
   const minFailures = config.min_failures ?? 3;
@@ -153,7 +159,7 @@ export default function setup(api: PluginApi, config: OpsAlertConfig): void {
     const body = api.redact(
       JSON.stringify({ text, type: payload.type, subject: payload.subject, ts: payload.ts }),
     ).text;
-    const res = await doFetch(config.webhook_url, {
+    const res = await doFetch(webhookUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,

@@ -21,22 +21,22 @@
 | `target` | | 回推目标(群/会话 id);给定时频道拼成 `"<channel>:<target>"`,都没给用 `"cron:daily-brief"` |
 | `alias` | | 派单执行别名,缺省 `worker` |
 | `sources` | | 可选素材源(都可省,缺省只有 archive 工单进展) |
-| `sources.ics_url` | | iCalendar(.ics)订阅地址,**仅 http/https**(装载即校验);取"今日"日程 |
+| `DAILY_BRIEF_ICS_URL`(env) | | iCalendar(.ics)订阅地址,**仅 http/https**(装载即校验);取"今日"日程。`cospi env set daily-brief:DAILY_BRIEF_ICS_URL <值>` 供给,凭据不进 config,不配跳过日程段 |
 | `sources.notes_dir` | | 笔记目录:`*.md` 抽未勾选待办(`- [ ]` 行),`*.eml` 抽 Subject 走邮件摘要 |
 | `skip_when_empty` | | `true`=四板块全空时跳过不发;缺省 `false`=产最小简报照发 |
 | `fetch` | | 测试注入的网络面(部署无需配置) |
 | `now` | | 测试注入时钟(毫秒 epoch),缺省 `Date.now` |
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-无硬性要求。带凭据的日历订阅地址**整串**写 `env:` 引用:
+日历订阅地址(含访问令牌的**整串** URL,私有或公开同口径)经 env 供给,不进 config:
 
-- `env:DAILY_BRIEF_ICS_URL` —— 私有日历订阅地址(含访问令牌的完整 URL)。
+- `DAILY_BRIEF_ICS_URL` —— 日历订阅地址(不配跳过日程段)。供给:`cospi env set daily-brief:DAILY_BRIEF_ICS_URL <值>`。
 
 ## 行为契约
 
 - **四板块聚合**(空板块整块不出现):
-  1. **今日日程**——`ics_url` 的 VEVENT 与"今日"(本地日界)有交集才进;`VALUE=DATE` 按全天,TZID 按本地时区近似,事件按开始时间排序;
+  1. **今日日程**——`DAILY_BRIEF_ICS_URL` 的 VEVENT 与"今日"(本地日界)有交集才进;`VALUE=DATE` 按全天,TZID 按本地时区近似,事件按开始时间排序;
   2. **待办**——`notes_dir` 递归 `*.md` 的未勾选 checkbox(已勾选 `- [x]` 不收),最多列 20 项;
   3. **邮件**——`notes_dir` 递归 `*.eml` 的 Subject 清单(带 Date 头则显示日期),最多列 10 项;
   4. **近期工单进展**——`<stateDir>/archive/` 产物(deepwiki/archive 插件目录)近 24h 变更清单,最多列 20 个文件(`.git/` 硬跳过)。
@@ -48,7 +48,7 @@
 
 - 整张简报(归档路径、笔记行、邮件主题都可能带凭据)过 `api.redact` 后才 `api.submit`,零明文外泄;测试断言零泄漏。
 - ICS 拉取带 `AbortSignal.timeout`(30s),仅 http(s) 日历源;网络面可注入(`config.fetch`),插件自身测试零网络、时钟可注入(`config.now`)。
-- 无自定义 header/凭据直拼:私有日历地址走 `env:VAR` 整串引用;配置示例零明文凭据、零真实内网地址。
+- 无自定义 header/凭据直拼:日历地址经 `api.env.get("DAILY_BRIEF_ICS_URL")`(`cospi env set daily-brief:DAILY_BRIEF_ICS_URL <值>`)整串供给;配置示例零明文凭据、零真实内网地址。
 - 只读素材(archive/notes/ics),不改任何源文件;`onStop` 后任务立即停跑。
 
 ## 完整可复制配置示例
@@ -66,12 +66,13 @@ plugins.json 条目(config 全量,凭据零明文):
     "channel": "feishu",
     "target": "oc_xxx",
     "sources": {
-      "ics_url": "https://cal.example.com/me.ics",
       "notes_dir": "/Users/me/notes"
     }
   }
 }
 ```
+
+日历订阅地址不进 config:`cospi env set daily-brief:DAILY_BRIEF_ICS_URL https://cal.example.com/me.ics`(私有日历整串含令牌)。
 
 私有日历 + 固定节拍 + 空数据跳过的变体:
 
@@ -85,8 +86,9 @@ plugins.json 条目(config 全量,凭据零明文):
     "cron_s": 86400,
     "channel": "web",
     "target": "me",
-    "skip_when_empty": true,
-    "sources": { "ics_url": "env:DAILY_BRIEF_ICS_URL" }
+    "skip_when_empty": true
   }
 }
 ```
+
+私有日历:`cospi env set daily-brief:DAILY_BRIEF_ICS_URL <含令牌的完整 URL>`(不配跳过日程段)。

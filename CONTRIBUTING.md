@@ -98,7 +98,7 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
 - **声明=使用**:声明的每一项都必须有真实调用,README「能力与权限」表逐项写清「权限 | 用到的 api | 理由」(参照 [plugins/git-sync/README.md](./plugins/git-sync/README.md)),上表外不加挂名项。审核逐行对账,多声明一项也要被问。
 - **新条目必须显式写 `permissions`(非空)**。未写该字段的旧条目沿用 v1 兼容组 `submit/cron/channel/trigger`,这是存量豁免,不是可以照抄的先例。
 - 同文件多登记档(如 `agent-mesh` 的 hub/node)各自只声明各自模式用到的子集。
-- 凭据类 config 字段(`token`/`secret`/`webhook_secret`/`app_secret` 等)只接受 `env:VAR` 引用,README 的配置表与「所需 env:VAR」逐项写明;装载时解析,变量缺失即失败(fail-closed);对应键在 manifest `env` 节逐个声明(见下「env 声明」)。
+- **凭据不进 config**(issue#22 终态):插件自用凭据一律 `api.env.require/get("<KEY>")` 读取,在 manifest `env` 节声明、`cospi env set <插件名>:<KEY>` 供给;config 里只留非敏感项。用户自定键名的 map 形配置注入(如 knowledge-sync 的 `sources[].env`)仍写 `env:VAR` 引用(内核装载时解析,缺变量即失败 fail-closed)。
 
 ### 宿主能力声明(`requires_host` / `min_core_version` / `transport`,cospi#75)
 
@@ -118,14 +118,15 @@ manifest `env` 节把「装前要备什么米」写成机器可读清单:`[{name
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `name` | ✓ | 变量名(`[A-Za-z_][A-Za-z0-9_]*`),必须在代码/README 有实际消费点(`env:NAME` 配置引用 / `process.env.<NAME>` / `api.env.get|require("<NAME>")`)——声明撒谎 = 拒 |
-| `scope` | ✓ | `shared` = 全局键(键名即 `cospi env set <KEY>`,经 `process.env` 供插件消费);`private` = 按 `<插件名>:<KEY>` 收口、插件经 `api.env` 读。**当前商店插件配置凭据一律走 `env:VAR` 全局形,故标 `shared`**;`private` 留给消费迁移到 `api.env` 的插件 |
+| `name` | ✓ | 变量名(`[A-Za-z_][A-Za-z0-9_]*`),必须在代码/README 有实际消费点(`api.env.get|require("<NAME>")` / `env:NAME` 配置引用 / `process.env.<NAME>`)——声明撒谎 = 拒;并与插件源 `export const manifest = { env: [...] }` **逐字一致**(双源防漂移,validate 硬门对账) |
+| `scope` | ✓ | `private` = 按 `<插件名>:<KEY>` 收口、插件经 `api.env` 读、A 读不到 B 的键——**凭据键一律 `private`**;`shared` = 真共享键(如 `COSPI_TOKEN`,跨插件共用的 daemon 受信面令牌),显式声明才可读 |
 | `required` |  | `true` = 装载闸要求该键已设且未过期,缺 = 显式跳过 + 告警(跳过 ≠ 失败,报错带 desc 与 `cospi env set` 指引)。只对「缺了插件完全不可用且 setup 即抛」的键标 `true`;有兜底(daemon.secret/SSH)或模式相关(webhook secret、sign 模式 AK)标 `false` |
 | `secret` |  | 凭据类**必须** `true`(`validate.mjs` 按名字特征硬拦:TOKEN/SECRET/KEY/PASSWORD/AK/OAUTH 等)——值永不回显明文,面板/日志/归档出口全走 `vault.redact` 脱敏 |
 | `desc` | ✓ | 写人话:这变量是干嘛的(声明即文档,inspect/doctor/面板直接展示);禁 `env var` 类废话与名字复读 |
 
 - **键名用户自定的 map 形配置不声明**(如 knowledge-sync 的 `sources[].env`、agent-mesh-hub 的 `nodes.*.token`),README 写明命名建议即可;消费点对账只硬拦「声明了却找不到消费点」这个方向。
-- **供给面是 `cospi env set`**:required 闸按 env_kv 存储判定——只 `export` 在 shell/.env 的值插件运行时读得到,但闸不认,缺口提示会给出 `cospi env set <键> <值>` 补齐。
+- **供给面是 `cospi env set`**:私键 `<插件名>:<KEY>` 带 `:` 本就 shell 不可 export,required 闸按 env_kv 存储判定——缺口提示直接给出 `cospi env set <插件名>:<KEY> <值>` 补齐。
+- **双源同口径**:市场条目 `env` 与插件源 `export const manifest = { env: [...] }` 逐字一致(validate 硬门双向对账;手装经 `parseHostDecl` 同样登记,api.env 读取缺声明即抛)。
 - 声明变化随条目 `version` bump 生效(升级 = 重装同名,安装器按 `env` 节登记)。
 
 ## 4. 安全红线

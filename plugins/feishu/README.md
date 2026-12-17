@@ -14,16 +14,18 @@
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `app_id` | ✓ | 飞书自建应用 AppID;登记写 `env:FEISHU_APP_ID` |
-| `app_secret` | ✓ | AppSecret;登记写 `env:FEISHU_APP_SECRET` |
 | `users` | | `open_id → 审计用户名` 映射;未映射走 `default_user` |
 | `default_user` | | 兜底用户名,缺省 `im-user` |
 | `domain` | | 开放平台域名,缺省 `https://open.feishu.cn`;国际版 Lark 指 `https://open.larksuite.com` |
 | `fetch` / `ws_factory` | | 测试注入面(部署无需配置),缺省 `globalThis.fetch` / `WebSocket` |
 
+凭据不进 config(issue#22 终态):应用凭据一律走下方「所需 env:VAR」,`cospi env set` 供给、`api.env` 读取。
+
 ## 所需 env:VAR
 
-- `env:FEISHU_APP_ID` / `env:FEISHU_APP_SECRET` —— 自建应用凭据(长连接端点发现 + tenant_access_token)。
+- `FEISHU_APP_ID`(必填)—— `cospi env set feishu:FEISHU_APP_ID <值>`:自建应用 AppID(长连接端点发现 + tenant_access_token)。
+- `FEISHU_APP_SECRET`(必填)—— `cospi env set feishu:FEISHU_APP_SECRET <值>`:自建应用 AppSecret。
+- `BRIDGE_AUTH`(可选)—— `cospi env set feishu:BRIDGE_AUTH <值>`:远端桥接验签头(`api.env.get("BRIDGE_AUTH")`,见「长连接桥接形态」;不用桥接可不配)。
 
 飞书应用后台:事件订阅选**长连接**,订阅 `im.message.receive_v1`;权限 `im:message`(读)+ `im:message:send_as_bot`(发)。
 
@@ -46,7 +48,7 @@
 const adapter: RemoteChannelAdapter = {
   name: "feishu",
   endpointUrl: "https://bridge.example.com/send", // HTTP 形;或 serviceBinding: "FEISHU_BRIDGE"(CF Workers 装配代打)
-  auth: { header: "x-cospi-auth", value: "env:BRIDGE_AUTH" }, // 签名/凭据头,桥接器只验签不藏业务
+  auth: { header: "x-cospi-auth", value: api.env.get("BRIDGE_AUTH") }, // 签名/凭据头(键 BRIDGE_AUTH,cospi env set 供给),桥接器只验签不藏业务
   resolveTarget: (target) => ({ kind: target.startsWith("group:") ? "group" : "dm", id: target.replace(/^(group|dm):/, "") }),
   capabilities: ["dm", "group"],
 };
@@ -68,7 +70,8 @@ const adapter: RemoteChannelAdapter = {
 
 ## 完整可复制配置示例
 
-plugins.json 条目(config 全量,凭据零明文):
+plugins.json 条目(config 全量;凭据不进 config,另行 `cospi env set feishu:FEISHU_APP_ID <值>` /
+`cospi env set feishu:FEISHU_APP_SECRET <值>` 供给):
 
 ```json
 {
@@ -79,8 +82,6 @@ plugins.json 条目(config 全量,凭据零明文):
   "requires_host": ["long-connection", "local-process"],
   "min_core_version": "0.3.0",
   "config": {
-    "app_id": "env:FEISHU_APP_ID",
-    "app_secret": "env:FEISHU_APP_SECRET",
     "users": { "ou_abc123": "alice", "ou_def456": "bob" },
     "default_user": "im-user"
   }
@@ -98,8 +99,6 @@ plugins.json 条目(config 全量,凭据零明文):
   "requires_host": ["long-connection", "local-process"],
   "min_core_version": "0.3.0",
   "config": {
-    "app_id": "env:FEISHU_APP_ID",
-    "app_secret": "env:FEISHU_APP_SECRET",
     "domain": "https://open.larksuite.com",
     "default_user": "im-user"
   }

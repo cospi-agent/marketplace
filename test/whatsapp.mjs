@@ -35,15 +35,14 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true, messaging_product: "whatsapp" });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { WHATSAPP_TOKEN: TOKEN, WHATSAPP_VERIFY_TOKEN: "verify-tok", WHATSAPP_APP_SECRET: APP_SECRET, COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
   phone_number_id: "PNID777",
-  token: TOKEN,
-  verify_token: "verify-tok",
-  app_secret: APP_SECRET,
   allow_users: ["200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

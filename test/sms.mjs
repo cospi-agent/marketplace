@@ -33,14 +33,12 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true, sid: "SMOUT" });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { SMS_AUTH_TOKEN: AUTH_TOKEN, COSPI_TOKEN: "daemon-tok" } });
 setup(api, {
   account_sid: ACCOUNT,
-  auth_token: AUTH_TOKEN,
   from_number: FROM,
   allow_users: ["+15550002222"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

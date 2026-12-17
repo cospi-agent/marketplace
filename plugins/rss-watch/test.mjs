@@ -60,7 +60,7 @@ const rssDoc = `<?xml version="1.0"?><rss version="2.0"><channel><title>T</title
 
 // ---- setup fail-fast ----
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let err = "";
   try {
     setup(api, {});
@@ -70,7 +70,7 @@ const rssDoc = `<?xml version="1.0"?><rss version="2.0"><channel><title>T</title
   ok(err.includes("feeds 必填"), "缺 feeds → 明确抛错");
 }
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let err = "";
   try {
     setup(api, { feeds: [{ url: "ftp://bad.example.com/rss" }] });
@@ -78,6 +78,17 @@ const rssDoc = `<?xml version="1.0"?><rss version="2.0"><channel><title>T</title
     err = String(e.message);
   }
   ok(err.includes("仅允许 http(s)"), "非 http(s) 订阅源 → 装载即拒");
+}
+{
+  // 私有订阅(整串含令牌)省略 url 且 RSS_FEED_URL 未供给 → 装载即拒(带 cospi env set 指引)
+  const { api } = makeApi({ env: { RSS_FEED_URL: undefined } });
+  let err = "";
+  try {
+    setup(api, { feeds: [{ name: "private-feed" }] });
+  } catch (e) {
+    err = String(e.message);
+  }
+  ok(err.includes("RSS_FEED_URL") && err.includes("cospi env set"), "缺 url 且 RSS_FEED_URL 未供给 → 装载即拒(可行动提示)");
 }
 
 const feedUrl = "https://news.example.com/rss.xml";
@@ -88,7 +99,7 @@ const mkFeed = (items) =>
 
 // ---- 首拉低噪声 + 增量去重 + 过滤命中/未命中 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let body = mkFeed([["a1", "Release v2.0", "ship it"], ["a2", "Lunch menu", "pizza"]]);
   const { fetch: fakeFetch, calls: fetchCalls } = mockFetch(() => res(200, body));
   setup(api, { feeds: [{ url: feedUrl, name: "news", keywords: ["release"] }], interval_s: 60, fetch: fakeFetch });
@@ -130,7 +141,7 @@ const mkFeed = (items) =>
 
 // ---- 无关键词 = 全放行 + GUID 去重 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let body = mkFeed([["b1", "One", "x"]]);
   const { fetch: fakeFetch } = mockFetch(() => res(200, body));
   setup(api, { feeds: [{ url: feedUrl, name: "n" }], fetch: fakeFetch });
@@ -154,7 +165,7 @@ const mkFeed = (items) =>
 
   ok(truncateUtf8(big, cut) === head + item1, "正文上限:超限截断在字节边界,完整条目保留");
 
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   const { fetch: fakeFetch } = mockFetch(() => res(200, big));
   setup(api, { feeds: [{ url: feedUrl, name: "n" }], max_bytes: cut, fetch: fakeFetch });
   const tick = calls.every[0].job;
@@ -163,7 +174,7 @@ const mkFeed = (items) =>
   ok(calls.trigger.length === 0, "正文上限:超出 max_bytes 的部分不解析不触发");
 
   // 对照:上限放宽、同样先拉 item1 再放全量 → c2 正常入队(截断确为限因)
-  const { api: api2, calls: calls2 } = makeApi();
+  const { api: api2, calls: calls2 } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let body2 = head + item1;
   const { fetch: fakeFetch2 } = mockFetch(() => res(200, body2));
   setup(api2, { feeds: [{ url: feedUrl, name: "n" }], max_bytes: Buffer.byteLength(big, "utf8"), fetch: fakeFetch2 });
@@ -176,7 +187,7 @@ const mkFeed = (items) =>
 
 // ---- 推送失败不重复触发(入队幂等与通知重试分离) ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let body = mkFeed([["d1", "Release news", "x"]]);
   const { fetch: fakeFetch } = mockFetch(() => res(200, body));
   let submitAttempts = 0;
@@ -211,13 +222,13 @@ const mkFeed = (items) =>
 
 // ---- 脱敏:出站/落盘外发零明文凭据 ----
 {
-  const { api, calls } = makeApi({ secrets: [SECRET] });
+  const { api, calls } = makeApi({ secrets: [SECRET], env: { RSS_FEED_URL: `https://news.example.com/rss.xml?token=${SECRET}` } });
   let body = `<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>
 <item><guid>sec-0</guid><title>plain boot item</title><link>https://news.example.com/0</link><description>ok</description></item>
 </channel></rss>`;
   const { fetch: fakeFetch } = mockFetch(() => res(200, body));
   setup(api, {
-    feeds: [{ url: `https://news.example.com/rss.xml?token=${SECRET}`, name: "news" }],
+    feeds: [{ name: "news" }], // 私有订阅:URL 整串(含令牌)经 RSS_FEED_URL 供给,凭据不进 config
     knowledge: { repo: "feeds" },
     notify: { channel: "feishu", target: "oc_1" },
     fetch: fakeFetch,
@@ -252,7 +263,7 @@ const mkFeed = (items) =>
 
 // ---- 知识索引可选:未配置 knowledge → 零 upsert ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   const { fetch: fakeFetch } = mockFetch(() => res(200, mkFeed([["k1", "Anything", "x"]])));
   setup(api, { feeds: [{ url: feedUrl, name: "n" }], fetch: fakeFetch });
   const tick = calls.every[0].job;
@@ -264,7 +275,7 @@ const mkFeed = (items) =>
 
 // ---- 网页订阅:内容变更才触发 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   let page = "<html><head><title>Watched</title></head><body>version one</body></html>";
   const { fetch: fakeFetch } = mockFetch(() => res(200, page));
   setup(api, { feeds: [{ url: "https://page.example.com/status", name: "status-page" }], fetch: fakeFetch });
@@ -281,7 +292,7 @@ const mkFeed = (items) =>
 
 // ---- onStop:停机后任务不再跑 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { RSS_FEED_URL: undefined } });
   const { fetch: fakeFetch, calls: fetchCalls } = mockFetch(() => res(200, mkFeed([["z1", "T", "d"]])));
   setup(api, { feeds: [{ url: feedUrl, name: "n" }], fetch: fakeFetch });
   for (const fn of calls.stops) fn();

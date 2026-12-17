@@ -5,6 +5,14 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginApi } from "@cospi/plugin";
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "ARCHIVE_REMOTE_URL", scope: "private", required: false, desc: "归档仓远端地址(bare 仓/SSH URL;不配只落本地)" },
+  ],
+};
+
 /**
  * 出口脱敏:归档仓会被推到远端,明文密钥一旦入档=把密钥第二次发出去。只认文本,不认结构。
  * 名单要带上(issue#44):只过特征正则拦不住"不像密钥的短口令"——工程 .env 里那种
@@ -28,8 +36,6 @@ function scrubFile(api: PluginApi, buf: Buffer): Buffer | null {
 
 interface ArchiveConfig {
   interval_s?: number;
-  /** Push destination; omit to keep the archive as a purely local git repo. */
-  remote_url?: string;
   /** Copy pi worker session trees (full agent transcripts). Default true. */
   sessions?: boolean;
 }
@@ -111,9 +117,12 @@ function groupByDay(rows: { ts: string }[][]): Map<string, string[]> {
  *   { "module": "<stateDir>/plugins/archive.ts", "name": "archive", "enabled": true,
  *     "permissions": ["cron"],
  *     "requires_host": ["local-process"], "min_core_version": "0.3.0",  // git 审计导出(过渡期;provider 全量脱 git 后清零、转 edge-ok);市场清单无 transport(非渠道)
- *     "config": { "interval_s": 900, "remote_url": "env:ARCHIVE_REMOTE_URL", "sessions": true } }
+ *     "config": { "interval_s": 900, "sessions": true } }
+ *   凭据不进 config(issue#22 终态):cospi env set archive:ARCHIVE_REMOTE_URL <值>(不配只落本地);
+ *   私键 `<插件名>:<KEY>`,api.env 读取。
  */
 export default function setup(api: PluginApi, config: ArchiveConfig): void {
+  const remoteUrl = api.env.get("ARCHIVE_REMOTE_URL"); // 私键 archive:ARCHIVE_REMOTE_URL(不配只落本地)
   const dir = join(api.stateDir, "archive");
   const cursorFile = join(api.stateDir, "archive-cursor.json");
 
@@ -123,7 +132,7 @@ export default function setup(api: PluginApi, config: ArchiveConfig): void {
       git(dir, "init", "-q", "-b", "main");
       git(dir, "config", "user.name", "cospi-archive");
       git(dir, "config", "user.email", "archive@cospi.local");
-      if (config.remote_url) git(dir, "remote", "add", "origin", config.remote_url);
+      if (remoteUrl) git(dir, "remote", "add", "origin", remoteUrl);
     }
     const cursor: Cursor = existsSync(cursorFile)
       ? (JSON.parse(readFileSync(cursorFile, "utf8")) as Cursor)
@@ -261,7 +270,7 @@ export default function setup(api: PluginApi, config: ArchiveConfig): void {
       git(dir, "add", "-A");
       if (git(dir, "status", "--porcelain") !== "") {
         git(dir, "commit", "-qm", `archive ${new Date().toISOString()} (${touched} items)`);
-        if (config.remote_url) {
+        if (remoteUrl) {
           try {
             git(dir, "push", "-q", "origin", "main");
           } catch (e) {

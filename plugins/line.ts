@@ -9,19 +9,23 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "LINE_CHANNEL_SECRET", scope: "private", required: true, secret: true, desc: "webhook 验签密钥(channel_secret)" },
+    { name: "LINE_CHANNEL_ACCESS_TOKEN", scope: "private", required: true, secret: true, desc: "出站访问令牌(channel_access_token)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface LineConfig {
-  /** LINE Messaging API Channel Secret(登记写 "env:LINE_CHANNEL_SECRET"),webhook 验签用。 */
-  channel_secret: string;
-  /** LINE Messaging API Channel Access Token(登记写 "env:LINE_CHANNEL_ACCESS_TOKEN"),出站用。 */
-  channel_access_token: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
   allow_users?: string[];
   /** 群聊触发词(命中才 ingest,剥词后入库);默认 ["/cospi"]。 */
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -61,10 +65,10 @@ const REPLY_WINDOW_MS = 60_000;
  *   { "module": "<stateDir>/plugins/line.ts", "name": "line", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Messaging API webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "channel_secret": "env:LINE_CHANNEL_SECRET",
- *                 "channel_access_token": "env:LINE_CHANNEL_ACCESS_TOKEN",
- *                 "allow_users": ["U1234abcd"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *     "config": { "allow_users": ["U1234abcd"], "trigger_words": ["/cospi"],
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set line:LINE_CHANNEL_SECRET <值> /
+ *   line:LINE_CHANNEL_ACCESS_TOKEN <值>;私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 验签:X-Line-Signature 必须等于 base64(hmac_sha256(channel_secret, rawBody)),timingSafeEqual
@@ -85,9 +89,8 @@ const REPLY_WINDOW_MS = 60_000;
  *   零重依赖;身份认领与 OpenClaw 一致走内核 claim_code 流,不落平台私有 id 映射。
  */
 export default function setup(api: PluginApi, config: LineConfig): void {
-  if (!config?.channel_secret || !config?.channel_access_token) {
-    throw new Error("line: channel_secret/channel_access_token 必填");
-  }
+  const channelSecret = api.env.require("LINE_CHANNEL_SECRET"); // 私键 line:LINE_CHANNEL_SECRET(缺=装载闸先拦,require 兜底 fail-loud)
+  const channelAccessToken = api.env.require("LINE_CHANNEL_ACCESS_TOKEN");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const triggerWords = config.trigger_words ?? ["/cospi"];
 
@@ -105,8 +108,8 @@ export default function setup(api: PluginApi, config: LineConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -202,7 +205,7 @@ export default function setup(api: PluginApi, config: LineConfig): void {
         : { to: id, messages: [{ type: "text", text: out }] };
     const r = await doFetch(url, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.channel_access_token}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${channelAccessToken}`, "content-type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
     });
@@ -273,7 +276,7 @@ export default function setup(api: PluginApi, config: LineConfig): void {
     handler: async (req, res) => {
       const rawBody = await readBody(req as unknown as RawReq);
       const got = header(req as unknown as RawReq, "x-line-signature");
-      const expected = createHmac("sha256", config.channel_secret).update(rawBody, "utf8").digest("base64");
+      const expected = createHmac("sha256", channelSecret).update(rawBody, "utf8").digest("base64");
       const a = Buffer.from(got, "utf8");
       const b = Buffer.from(expected, "utf8");
       if (a.length !== b.length || !timingSafeEqual(a, b)) {

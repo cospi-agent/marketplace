@@ -16,8 +16,9 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/qqbot.ts", "name": "qqbot", "enabled": true,
  *     "permissions": ["channel"],
  *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // QQ 网关长连接 + 常驻桥接进程(cospi#75 §2,桥接口径见 README);市场清单 transport=long-connection
- *     "config": { "app_id": "env:QQBOT_APP_ID", "app_secret": "env:QQBOT_APP_SECRET",
- *                 "sandbox": true, "default_user": "qq-user" } }
+ *     "config": { "sandbox": true, "default_user": "qq-user" } }
+ *   凭据不进 config(issue#22 终态):cospi env set qqbot:QQBOT_APP_ID <值> /
+ *   qqbot:QQBOT_APP_SECRET <值>(可选 qqbot:BRIDGE_AUTH,桥接形态验签头);私键 `<插件名>:<KEY>`,api.env 读取。
  */
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
@@ -36,9 +37,17 @@ interface WSLike {
   onerror?: ((e: unknown) => void) | null;
 }
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "QQBOT_APP_ID", scope: "private", required: true, desc: "机器人应用 ID(app_id,取 access token)" },
+    { name: "QQBOT_APP_SECRET", scope: "private", required: true, secret: true, desc: "机器人应用 Secret(app_secret)" },
+    { name: "BRIDGE_AUTH", scope: "private", required: false, secret: true, desc: "远端桥接鉴权签名值(RemoteChannelAdapter auth;不用桥接可不配)" },
+  ],
+};
+
 interface QqbotConfig {
-  app_id: string;
-  app_secret: string;
   sandbox?: boolean;
   api_base?: string;
   ws_url?: string;
@@ -64,7 +73,8 @@ const TEXT_CHUNK = 1800; // QQ 文本消息有上限,长报告先切块
 const PASSIVE_MS = 55 * 60_000; // 被动回复窗口 60min,留 5min 余量
 
 export default function setup(api: PluginApi, config: QqbotConfig): void {
-  if (!config.app_id || !config.app_secret) throw new Error("qqbot: app_id/app_secret required");
+  const appId = api.env.require("QQBOT_APP_ID"); // 私键 qqbot:QQBOT_APP_ID(缺=装载闸先拦,require 兜底 fail-loud)
+  const appSecret = api.env.require("QQBOT_APP_SECRET");
   const apiBase = (config.api_base ?? (config.sandbox ? "https://sandbox.api.sgroup.qq.com" : "https://api.sgroup.qq.com")).replace(/\/+$/, "");
   const wsUrl = config.ws_url ?? `${apiBase}/wss`;
   const tokenUrl = config.token_url ?? "https://bots.qq.com/app/getAppAccessToken";
@@ -82,7 +92,7 @@ export default function setup(api: PluginApi, config: QqbotConfig): void {
       signal: AbortSignal.timeout(30_000),
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ appId: config.app_id, clientSecret: config.app_secret }),
+      body: JSON.stringify({ appId, clientSecret: appSecret }),
     });
     const data = (await res.json()) as { access_token?: string; expires_in?: string | number };
     if (!data.access_token) throw new Error(`qqbot token: ${res.status} ${JSON.stringify(data).slice(0, 200)}`);

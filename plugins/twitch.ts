@@ -17,21 +17,26 @@ interface WSLike {
   onerror?: ((e: unknown) => void) | null;
 }
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "TWITCH_OAUTH", scope: "private", required: false, secret: true, desc: "IRC OAuth 令牌(oauth:xxx;发消息必需,匿名只读可不配)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface TwitchConfig {
   /** 监听频道列表(登记写频道名,可带可不带 #,入库统一小写);必填。 */
   channels: string[];
   /** 登录名;缺省匿名 justinfan12345(只读不发言)。 */
   nick?: string;
-  /** OAuth token(登记写 "env:TWITCH_OAUTH",值形如 oauth:xxx);发消息必需。 */
-  oauth_token?: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私信)。 */
   allow_users?: string[];
   /** 频道触发词(命中才 ingest,剥词后入库);默认 ["!cospi"]。 */
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   /** 注入的 WebSocket 工厂(测试用);缺省 url => new WebSocket(url)。 */
   ws_factory?: (url: string) => WSLike;
   /** 入站之外的出站 HTTP 面(认领面 daemon 调用);测试注入用。 */
@@ -55,9 +60,11 @@ interface IrcMessage {
  *   { "module": "<stateDir>/plugins/twitch.ts", "name": "twitch", "enabled": true,
  *     "permissions": ["channel"],
  *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // IRC-over-WSS 长连接 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
- *     "config": { "channels": ["mychan"], "nick": "cospi_bot", "oauth_token": "env:TWITCH_OAUTH",
+ *     "config": { "channels": ["mychan"], "nick": "cospi_bot",
  *                 "allow_users": ["someuser"], "trigger_words": ["!cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set twitch:TWITCH_OAUTH <值>
+ *   (daemon 受信面再 set twitch:COSPI_TOKEN,不配读 <stateDir>/daemon.secret);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 注册序列:实名 `PASS oauth:<token>` + `NICK <nick>`,匿名只发 `NICK justinfan12345`;
@@ -72,7 +79,7 @@ interface IrcMessage {
  *   /v1/admin/identity {op:"list"} 里该 {provider:"twitch", external_id} 的 person_id 非空;
  *   结果 60s TTL 缓存)。未绑定者绝不 ingest、绝不静默映射,发一次性认领码话术;daemon 不可达
  *   fail-closed 拒绝。
- * - 出站:统一 `PRIVMSG <target> :<redact 文本>`;匿名(无 oauth_token)发消息抛明确错误;
+ * - 出站:统一 `PRIVMSG <target> :<redact 文本>`;匿名(未配 TWITCH_OAUTH)发消息抛明确错误;
  *   文本一律 api.redact 后再进 WS 帧;网络面/WS 面可注入(cfg.fetch / cfg.ws_factory)。
  * - 生命周期:断线指数退避重连(上限 reconnect_max_s,缺省 60s);onStop 置 stopped、清重连定时器、
  *   ws.close 并 await 退出,零悬空句柄;绑定缓存 Map ≤512(超出淘汰最早项)。
@@ -82,6 +89,7 @@ interface IrcMessage {
  */
 export default function setup(api: PluginApi, config: TwitchConfig): void {
   if (!config?.channels?.length) throw new Error("twitch: channels 必填");
+  const oauthToken = api.env.get("TWITCH_OAUTH"); // 私键 twitch:TWITCH_OAUTH(发消息必需,匿名只读可不配)
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const mkWs: (url: string) => WSLike = config.ws_factory ?? ((u) => new WebSocket(u) as unknown as WSLike);
   const triggerWords = config.trigger_words ?? ["!cospi"];
@@ -102,8 +110,8 @@ export default function setup(api: PluginApi, config: TwitchConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -197,7 +205,7 @@ export default function setup(api: PluginApi, config: TwitchConfig): void {
 
   // —— 出站 ——
   async function send(target: string, text: string): Promise<void> {
-    if (!config.oauth_token) throw new Error("twitch: 匿名连接不能发消息(需配置 oauth_token)");
+    if (!oauthToken) throw new Error("twitch: 匿名连接不能发消息(需配置 TWITCH_OAUTH)");
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`twitch: bad target "${target}" (want dm:<login>|group:<#channel>)`);
@@ -280,7 +288,7 @@ export default function setup(api: PluginApi, config: TwitchConfig): void {
     const sock = mkWs("wss://irc-ws.chat.twitch.tv:443");
     ws = sock;
     // 注册序列:实名 PASS 先于 NICK;匿名只发 NICK。随后 JOIN + CAP REQ twitch.tv/tags。
-    if (config.oauth_token) sock.send(`PASS ${config.oauth_token}`);
+    if (oauthToken) sock.send(`PASS ${oauthToken}`);
     sock.send(`NICK ${nick}`);
     sock.send(`JOIN ${channelNames.map((c) => `#${c}`).join(",")}`);
     sock.send("CAP REQ :twitch.tv/tags");

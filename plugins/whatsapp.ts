@@ -9,23 +9,26 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "WHATSAPP_TOKEN", scope: "private", required: true, secret: true, desc: "Cloud API 凭据(token,出站)" },
+    { name: "WHATSAPP_VERIFY_TOKEN", scope: "private", required: true, secret: true, desc: "webhook 校验令牌(verify_token)" },
+    { name: "WHATSAPP_APP_SECRET", scope: "private", required: false, secret: true, desc: "webhook 验签 App Secret" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface WhatsAppConfig {
   /** WhatsApp Business 电话号码 id(发消息路径段,登记写明文 id)。 */
   phone_number_id: string;
-  /** Cloud API 凭据(登记写 "env:WHATSAPP_TOKEN",装载时解析成明文)。 */
-  token: string;
-  /** webhook 校验回显口令(登记写 "env:WHATSAPP_VERIFY_TOKEN")。 */
-  verify_token: string;
-  /** Meta App Secret(登记写 "env:WHATSAPP_APP_SECRET");配置后验 X-Hub-Signature-256。 */
-  app_secret?: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
   allow_users?: string[];
   /** 群聊触发词(命中才 ingest,剥词后入库);默认 ["/cospi"]。 */
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -68,10 +71,12 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/whatsapp.ts", "name": "whatsapp", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Cloud API webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "phone_number_id": "1234567890", "token": "env:WHATSAPP_TOKEN",
- *                 "verify_token": "env:WHATSAPP_VERIFY_TOKEN", "app_secret": "env:WHATSAPP_APP_SECRET",
+ *     "config": { "phone_number_id": "1234567890",
  *                 "allow_users": ["8613800000000"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set whatsapp:WHATSAPP_TOKEN <值>
+ *   (webhook 校验再 set whatsapp:WHATSAPP_VERIFY_TOKEN,验签可选 whatsapp:WHATSAPP_APP_SECRET);
+ *   私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - target 形态 `dm:<wa_id>` / `group:<group_id>`:群聊按 Cloud API 消息上下文的群 id
@@ -93,8 +98,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   只做 HTTP webhook 收发,无 SDK、无私有协议。
  */
 export default function setup(api: PluginApi, config: WhatsAppConfig): void {
-  if (!config?.phone_number_id || !config?.token || !config?.verify_token) {
-    throw new Error("whatsapp: phone_number_id/token/verify_token 必填");
+  const token = api.env.require("WHATSAPP_TOKEN"); // 私键 whatsapp:WHATSAPP_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
+  const verifyToken = api.env.require("WHATSAPP_VERIFY_TOKEN");
+  const appSecret = api.env.get("WHATSAPP_APP_SECRET");
+  if (!config?.phone_number_id) {
+    throw new Error("whatsapp: phone_number_id 必填");
   }
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const triggerWords = config.trigger_words ?? ["/cospi"];
@@ -113,8 +121,8 @@ export default function setup(api: PluginApi, config: WhatsAppConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -194,7 +202,7 @@ export default function setup(api: PluginApi, config: WhatsAppConfig): void {
     if (!id) throw new Error(`whatsapp: bad target "${target}" (want dm:<wa_id>|group:<group_id>)`);
     const r = await doFetch(`https://graph.facebook.com/v19.0/${config.phone_number_id}/messages`, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ to: id, type: "text", text: { body: api.redact(text).text } }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -262,7 +270,7 @@ export default function setup(api: PluginApi, config: WhatsAppConfig): void {
       const mode = url.searchParams.get("hub.mode") ?? "";
       const verify = url.searchParams.get("hub.verify_token") ?? "";
       const challenge = url.searchParams.get("hub.challenge") ?? "";
-      if (mode === "subscribe" && verify === config.verify_token) {
+      if (mode === "subscribe" && verify === verifyToken) {
         res.writeHead(200, { "content-type": "text/plain" });
         res.end(challenge);
         return true;
@@ -278,9 +286,9 @@ export default function setup(api: PluginApi, config: WhatsAppConfig): void {
     path: "webhook",
     handler: async (req, res) => {
       const rawBody = await readBody(req as unknown as RawReq);
-      if (config.app_secret) {
+      if (appSecret) {
         const got = header(req as unknown as RawReq, "x-hub-signature-256");
-        const expected = `sha256=${createHmac("sha256", config.app_secret).update(rawBody, "utf8").digest("hex")}`;
+        const expected = `sha256=${createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex")}`;
         const a = Buffer.from(got, "utf8");
         const b = Buffer.from(expected, "utf8");
         if (a.length !== b.length || !timingSafeEqual(a, b)) {

@@ -8,11 +8,18 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "MATRIX_ACCESS_TOKEN", scope: "private", required: true, secret: true, desc: "访问令牌(access_token,/sync 与发送鉴权)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface MatrixConfig {
   /** homeserver 基址,如 https://matrix.example.com(登记可写死或 env 引用)。 */
   homeserver: string;
-  /** 访问令牌(登记写 "env:MATRIX_ACCESS_TOKEN"),/sync 与发送都用它鉴权。 */
-  access_token: string;
   /** 机器人自己的 MXID,如 @cospi:example.com(自身消息过滤 + 群聊 mention 判定)。 */
   user_id: string;
   /** 仅处理这些房间(缺省全部);白名单外房间直接忽略。 */
@@ -25,8 +32,6 @@ interface MatrixConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -57,11 +62,12 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *     "permissions": ["channel"],
  *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // /sync 挂起长轮询需常驻宿主 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
  *     "config": { "homeserver": "https://matrix.example.com",
- *                 "access_token": "env:MATRIX_ACCESS_TOKEN",
  *                 "user_id": "@cospi:example.com",
  *                 "filter_room_ids": ["!abc:example.com"], "sync_interval_s": 2,
  *                 "allow_users": ["@alice:example.com"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set matrix:MATRIX_ACCESS_TOKEN <值>;
+ *   私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 入站=GET /_matrix/client/v3/sync?since=&timeout=<sync_interval_s*1000> 长轮询(AbortSignal,
@@ -87,8 +93,9 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 仅用 fetch 直连 CS API(/sync 长轮询 + /send),不做 E2EE/房间成员管理/已读回执。
  */
 export default function setup(api: PluginApi, config: MatrixConfig): void {
-  if (!config?.homeserver || !config.access_token || !config.user_id) {
-    throw new Error("matrix: homeserver/access_token/user_id 必填");
+  const accessToken = api.env.require("MATRIX_ACCESS_TOKEN"); // 私键 matrix:MATRIX_ACCESS_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
+  if (!config?.homeserver || !config.user_id) {
+    throw new Error("matrix: homeserver/user_id 必填");
   }
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const homeserver = config.homeserver.replace(/\/+$/, "");
@@ -110,8 +117,8 @@ export default function setup(api: PluginApi, config: MatrixConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -192,7 +199,7 @@ export default function setup(api: PluginApi, config: MatrixConfig): void {
       `${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${encodeURIComponent(txn)}`,
       {
         method: "PUT",
-        headers: { authorization: `Bearer ${config.access_token}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         body: JSON.stringify({ msgtype: "m.text", body: api.redact(text).text }),
         signal: AbortSignal.timeout(30_000),
       },
@@ -279,7 +286,7 @@ export default function setup(api: PluginApi, config: MatrixConfig): void {
       try {
         const url = `${homeserver}/_matrix/client/v3/sync?timeout=${syncTimeoutMs}${since ? `&since=${encodeURIComponent(since)}` : ""}`;
         const r = await doFetch(url, {
-          headers: { authorization: `Bearer ${config.access_token}` },
+          headers: { authorization: `Bearer ${accessToken}` },
           signal: AbortSignal.any([syncAbort.signal, AbortSignal.timeout(syncTimeoutMs + 15_000)]),
         });
         const data = (await r.json()) as SyncResp;

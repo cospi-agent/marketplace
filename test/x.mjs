@@ -24,14 +24,11 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { X_BEARER_TOKEN: BEARER, X_WEBHOOK_AUTH_TOKEN: WEBHOOK_SECRET, COSPI_TOKEN: "daemon-tok" } });
 setup(api, {
-  bearer_token: BEARER,
-  webhook_auth_token: WEBHOOK_SECRET,
   account_id: ACCOUNT_ID,
   allow_users: ["1001"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

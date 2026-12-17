@@ -70,42 +70,34 @@ const customCalls = () => fcalls.filter((c) => c.url.includes("message/custom/se
 const idCalls = () => fcalls.filter((c) => c.url.includes("/v1/admin/identity")).length;
 
 // A = custom 模式(allow_users 直通);B = passive 模式(被动回复)
-const A = makeApi({ secrets: [SECRET] });
+// env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+const baseEnv = {
+  WECHAT_APP_ID: APP_ID,
+  WECHAT_APP_SECRET: "wx-app-secret",
+  WECHAT_CALLBACK_TOKEN: CB_TOKEN,
+  WECHAT_AES_KEY: AES_KEY_B64,
+  COSPI_TOKEN: undefined,
+};
+const A = makeApi({ secrets: [SECRET], env: baseEnv });
 setup(A.api, {
-  app_id: APP_ID,
-  app_secret: "wx-app-secret",
-  token: CB_TOKEN,
-  encoding_aes_key: AES_KEY_B64,
   reply_mode: "custom",
   allow_users: ["openid-1"],
   fetch: fakeFetch,
 });
-const B = makeApi({ secrets: [SECRET] });
+const B = makeApi({ secrets: [SECRET], env: baseEnv });
 setup(B.api, {
-  app_id: APP_ID,
-  app_secret: "wx-app-secret",
-  token: CB_TOKEN,
-  encoding_aes_key: AES_KEY_B64,
   reply_mode: "passive",
   fetch: fakeFetch,
 });
 // C = 独立 custom 实例(干净 access_token 缓存,专测出站 token 缓存语义)
-const C = makeApi({ secrets: [SECRET] });
+const C = makeApi({ secrets: [SECRET], env: baseEnv });
 setup(C.api, {
-  app_id: APP_ID,
-  app_secret: "wx-app-secret",
-  token: CB_TOKEN,
-  encoding_aes_key: AES_KEY_B64,
   reply_mode: "custom",
   fetch: fakeFetch,
 });
 // D = trigger_words 实例(配置后命中才 ingest,剥词后入库)
-const D = makeApi({ secrets: [SECRET] });
+const D = makeApi({ secrets: [SECRET], env: baseEnv });
 setup(D.api, {
-  app_id: APP_ID,
-  app_secret: "wx-app-secret",
-  token: CB_TOKEN,
-  encoding_aes_key: AES_KEY_B64,
   reply_mode: "custom",
   allow_users: ["openid-1"],
   trigger_words: ["/cospi"],

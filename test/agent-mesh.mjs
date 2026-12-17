@@ -114,12 +114,12 @@ const framesJson = (conn) => {
 {
   let threw = false;
   try {
-    setup(makeApi().api, { mode: "hub", nodes: {} });
+    setup(makeApi({ env: { MESH_NODE_TOKEN: undefined } }).api, { mode: "hub", nodes: {} });
   } catch {
     threw = true;
   }
   ok(threw, "缺 api.node 装载即抛(多机原语 fail-closed)");
-  const bare = makeApi();
+  const bare = makeApi({ env: { MESH_NODE_TOKEN: undefined } });
   bare.api.node = { node_id: "n1", role: "satellite" };
   threw = false;
   try {
@@ -144,26 +144,25 @@ const framesJson = (conn) => {
   ok(threw, "node 缺 hub_url 装载即抛");
   threw = false;
   try {
-    setup(bare.api, { mode: "node", hub_url: "http://127.0.0.1:1/x", token: "env:COSPI_TEST_NO_SUCH_VAR" });
+    setup(bare.api, { mode: "node", hub_url: "http://127.0.0.1:1/x", fetch: async () => { throw new Error("no net"); } });
   } catch {
     threw = true;
   }
-  ok(threw, "token env: 引用未设环境变量装载即抛(fail-closed)");
-  process.env.COSPI_TEST_MESH_TOKEN = "env-resolved-secret";
-  const bare2 = makeApi();
+  ok(threw, "node 缺 MESH_NODE_TOKEN 装载即抛(fail-closed)");
+  const bare2 = makeApi({ env: { MESH_NODE_TOKEN: "env-supplied-secret" } });
   bare2.api.node = { node_id: "n2", role: "satellite" };
   threw = false;
   try {
-    setup(bare2.api, { mode: "node", hub_url: "http://127.0.0.1:1/x", token: "env:COSPI_TEST_MESH_TOKEN", fetch: async () => { throw new Error("no net"); } });
+    setup(bare2.api, { mode: "node", hub_url: "http://127.0.0.1:1/x", fetch: async () => { throw new Error("no net"); } });
   } catch {
     threw = true;
   }
-  ok(!threw, "token env: 引用解析后装载成功");
+  ok(!threw, "MESH_NODE_TOKEN 经 env 供给后装载成功");
   for (const fn of bare2.calls.stops) await fn();
 }
 
 // ── 世界:Hub + 回环服务器 + Node A(gpu) / Node B(ci) ─────────────────────
-const hub = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B] });
+const hub = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B], env: { MESH_NODE_TOKEN: undefined } });
 hub.api.node = { node_id: "hub-1", role: "primary" };
 setup(hub.api, {
   mode: "hub",
@@ -182,10 +181,10 @@ await listening.promise;
 const hubUrl = `http://127.0.0.1:${server.address().port}${HUB_PATH}`;
 
 function startNode(nodeId, token, tags) {
-  const w = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B] });
+  const w = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B], env: { MESH_NODE_TOKEN: token } });
   w.api.node = { node_id: nodeId, role: "satellite" };
   const uplink = recordingFetch();
-  setup(w.api, { mode: "node", hub_url: hubUrl, token, tags, allow_persons: ["alice"], heartbeat_s: 30, fetch: uplink.fetch });
+  setup(w.api, { mode: "node", hub_url: hubUrl, tags, allow_persons: ["alice"], heartbeat_s: 30, fetch: uplink.fetch });
   return { ...w, uplink };
 }
 const nodeA = startNode("node-a", TOKEN_A, ["gpu"]);

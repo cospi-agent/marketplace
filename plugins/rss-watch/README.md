@@ -18,7 +18,7 @@ RSS/Atom/网页订阅监控:定时拉取配置的订阅源,新条目经关键词
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `feeds` | ✓ | 订阅源数组(非空);来源白名单=只拉这里列出的地址 |
-| `feeds[].url` | ✓ | 订阅地址,**仅 http/https**(装载即校验);RSS 2.0 / RSS 1.0 / Atom / 普通网页都收 |
+| `feeds[].url` | | 订阅地址,**仅 http/https**(装载即校验);RSS 2.0 / RSS 1.0 / Atom / 普通网页都收。私有订阅(整串含令牌)省略本字段,URL 经 `cospi env set rss-watch:RSS_FEED_URL <值>` 供给 |
 | `feeds[].keywords` | | 关键词过滤:标题/正文任一命中(大小写不敏感)才入队;缺省=不过滤,全部新条目入队 |
 | `feeds[].name` | | 展示名(通知与触发 `source` 用);缺省取 URL 主机名——**绝不回落明文 URL**(可能带凭据) |
 | `interval_s` | | 拉取节拍(秒),缺省 900 |
@@ -31,13 +31,13 @@ RSS/Atom/网页订阅监控:定时拉取配置的订阅源,新条目经关键词
 | `knowledge.repo` | | 索引 repo 名,缺省 `rss-watch` |
 | `fetch` | | 测试注入的网络面(部署无需配置) |
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-无硬性要求。带凭据的私有订阅地址**整串**写 `env:` 引用,不留明文:
+无硬性要求。带凭据的私有订阅地址**整串**经 env 供给,feeds 里该条目省略 `url`,不留明文:
 
-- `env:RSS_FEED_URL` —— 私有订阅地址(含访问令牌的完整 URL)。
+- `RSS_FEED_URL` —— 私有订阅地址(含访问令牌的完整 URL)。供给:`cospi env set rss-watch:RSS_FEED_URL <值>`;不配则所有条目都须显式给 `url`。
 
-引擎的 `api.redact` 已知凭据名单含 env: 解析出的值——即使条目正文/链接里带了令牌,出站文本也会被替换。
+引擎的 `api.redact` 已知凭据名单含 env 供给的值——即使条目正文/链接里带了令牌,出站文本也会被替换。
 
 ## 行为契约
 
@@ -55,7 +55,7 @@ RSS/Atom/网页订阅监控:定时拉取配置的订阅源,新条目经关键词
 - 触发 `key` 是纯哈希(`rss:<feed哈希>:<条目键哈希>`)——订阅地址/GUID/link 可能带凭据,不落明文、不进 key。
 - 日志只带展示名与计数,不回显条目正文/URL。
 - 网络面可注入(`config.fetch`),插件自身测试零网络;线上走 `globalThis.fetch`,只触达配置白名单里的 http(s) 地址。
-- 私有订阅凭据走 `env:VAR`,配置示例零明文凭据、零真实内网地址。
+- 私有订阅凭据走 `api.env.get("RSS_FEED_URL")`(`cospi env set rss-watch:RSS_FEED_URL <值>`),config 不写凭据字段,配置示例零明文凭据、零真实内网地址。
 
 ## 完整可复制配置示例
 
@@ -70,7 +70,7 @@ plugins.json 条目(config 全量,凭据零明文):
   "config": {
     "feeds": [
       { "url": "https://news.example.com/rss.xml", "name": "example-news" },
-      { "url": "env:RSS_FEED_URL", "name": "private-feed", "keywords": ["release", "安全公告"] },
+      { "name": "private-feed", "keywords": ["release", "安全公告"] },
       { "url": "https://status.example.com/", "name": "status-page" }
     ],
     "interval_s": 900,
@@ -79,6 +79,8 @@ plugins.json 条目(config 全量,凭据零明文):
   }
 }
 ```
+
+私有订阅(省略 `url` 的条目)不进 config:`cospi env set rss-watch:RSS_FEED_URL <含令牌的完整 URL>`。
 
 写知识索引的变体(permissions 加 `knowledge`,凭据零明文):
 

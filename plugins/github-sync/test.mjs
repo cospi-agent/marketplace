@@ -42,7 +42,7 @@ const cfg = { bot_login: "my-cospi-bot", dispatch_label: "cospi" };
 
 // ---- setup fail-fast:bot_login 是防回声锚点,缺了不装 ----
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { GITHUB_TOKEN: undefined, GITHUB_WEBHOOK_SECRET: undefined } });
   let err = "";
   try {
     setup(api, {});
@@ -53,7 +53,7 @@ const cfg = { bot_login: "my-cospi-bot", dispatch_label: "cospi" };
 }
 
 // ---- 入站 webhook:验签/派单/归并/关闭/忽略 ----
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { GITHUB_TOKEN: "tok", GITHUB_WEBHOOK_SECRET: "hs" } });
 const tickets = new Map(); // origin -> {id, stage}
 const closed = [];
 api.findTicket = (origin) => tickets.get(origin) ?? null;
@@ -62,7 +62,7 @@ api.closeTicket = (id, note) => {
   closed.push([id, note]);
   return true;
 };
-setup(api, { bot_login: "my-cospi-bot", token: "tok", webhook_secret: "hs", user: "u1", public: true, fetch: mockFetch(() => res(201, {})).fetch });
+setup(api, { bot_login: "my-cospi-bot", user: "u1", public: true, fetch: mockFetch(() => res(201, {})).fetch });
 
 const wh = calls.http.find((h) => h.path === "webhook");
 ok(!!wh && wh.method === "POST", "webhook 挂出 POST 路由");
@@ -144,9 +144,9 @@ const issue = { action: "opened", repository: { full_name: "o/r" }, issue: { num
 
 // ---- 回写 handler:评论 API + 鉴权 + 出站脱敏 + 失败抛回 ----
 {
-  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET] });
+  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET], env: { GITHUB_TOKEN: "tok", GITHUB_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
-  setup(a2, { bot_login: "b", token: "tok", fetch: doFetch });
+  setup(a2, { bot_login: "b", fetch: doFetch });
   const h = c2.onEffect.get("gh_writeback")[0];
   await h({ repo: "o/r", issue: 7, body: `cospi:stage:ready ticket=t1 ${SECRET}` });
   const call = fcalls[0];
@@ -155,7 +155,7 @@ const issue = { action: "opened", repository: { full_name: "o/r" }, issue: { num
   ok(!call.body.includes(SECRET) && call.body.includes("[REDACTED]"), "评论 body 出站脱敏(原文零泄漏)");
 }
 {
-  const { api: a3, calls: c3 } = makeApi();
+  const { api: a3, calls: c3 } = makeApi({ env: { GITHUB_TOKEN: undefined, GITHUB_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch } = mockFetch(() => res(500, {}));
   setup(a3, { bot_login: "b", base: "https://gh.corp.example/api/v3", fetch: doFetch });
   const h = c3.onEffect.get("gh_writeback")[0];

@@ -51,16 +51,21 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { errcode: 0, errmsg: "ok" });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  // env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+  env: {
+    WECOM_CORP_ID: CORP_ID,
+    WECOM_SECRET: "wecom-app-secret",
+    WECOM_CALLBACK_TOKEN: CB_TOKEN,
+    WECOM_AES_KEY: AES_KEY_B64,
+    COSPI_TOKEN: "daemon-tok",
+  },
+});
 setup(api, {
-  corp_id: CORP_ID,
   agent_id: "1000002",
-  secret: "wecom-app-secret",
-  token: CB_TOKEN,
-  encoding_aes_key: AES_KEY_B64,
   allow_users: ["zhangsan"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 

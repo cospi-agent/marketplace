@@ -21,8 +21,9 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/feishu.ts", "name": "feishu", "enabled": true,
  *     "permissions": ["channel"],
  *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // 飞书长连接 + 常驻桥接进程(cospi#75 §2,桥接口径见 README);市场清单 transport=long-connection
- *     "config": { "app_id": "env:FEISHU_APP_ID", "app_secret": "env:FEISHU_APP_SECRET",
- *                 "default_user": "im-user" } }
+ *     "config": { "default_user": "im-user" } }
+ *   凭据不进 config(issue#22 终态):cospi env set feishu:FEISHU_APP_ID <值> /
+ *   feishu:FEISHU_APP_SECRET <值>(可选 feishu:BRIDGE_AUTH,桥接形态验签头);私键 `<插件名>:<KEY>`,api.env 读取。
  */
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
@@ -41,9 +42,17 @@ interface WSLike {
   onerror?: ((e: unknown) => void) | null;
 }
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
+    { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
+    { name: "BRIDGE_AUTH", scope: "private", required: false, secret: true, desc: "远端桥接鉴权签名值(RemoteChannelAdapter auth;不用桥接可不配)" },
+  ],
+};
+
 interface FeishuConfig {
-  app_id: string;
-  app_secret: string;
   /** open_id -> audit username; unmapped senders fall back to default_user. */
   users?: Record<string, string>;
   default_user?: string;
@@ -210,7 +219,8 @@ function toBytes(data: unknown): Uint8Array {
 const NO_HANDLE = (type: string): string => `no ${type} event handle`;
 
 export default function setup(api: PluginApi, config: FeishuConfig): void {
-  if (!config.app_id || !config.app_secret) throw new Error("feishu: app_id/app_secret required");
+  const appId = api.env.require("FEISHU_APP_ID"); // 私键 feishu:FEISHU_APP_ID(缺=装载闸先拦,require 兜底 fail-loud)
+  const appSecret = api.env.require("FEISHU_APP_SECRET");
   const domain = (config.domain ?? "https://open.feishu.cn").replace(/\/+$/, "");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const mkWs: (url: string) => WSLike = config.ws_factory ?? ((u) => new WebSocket(u) as unknown as WSLike);
@@ -224,7 +234,7 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
     const res = await doFetch(`${domain}/open-apis/auth/v3/tenant_access_token/internal`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ app_id: config.app_id, app_secret: config.app_secret }),
+      body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
       signal: AbortSignal.timeout(30_000),
     });
     const data = (await res.json()) as { code?: number; tenant_access_token?: string; expire?: number; msg?: string };
@@ -413,7 +423,7 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
     const res = await doFetch(`${domain}/callback/ws/endpoint`, {
       method: "POST",
       headers: { "content-type": "application/json", locale: "zh" },
-      body: JSON.stringify({ AppID: config.app_id, AppSecret: config.app_secret }),
+      body: JSON.stringify({ AppID: appId, AppSecret: appSecret }),
       signal: AbortSignal.timeout(15_000),
     });
     const body = (await res.json()) as {

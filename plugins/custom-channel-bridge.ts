@@ -12,13 +12,13 @@ import type { PluginApi } from "@cospi/plugin";
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(企业 Webhook 短请求入站);市场清单 transport=webhook
  *     "config": {
  *       "name": "acme-im",
- *       "inbound_secret": "env:BRIDGE_INBOUND_SECRET",
- *       "outbound_url": "env:BRIDGE_OUTBOUND_URL",
- *       "outbound_token": "env:BRIDGE_OUTBOUND_TOKEN",
  *       "user_field": "user", "text_field": "text",
  *       "target_field": "target", "group_field": "group",
  *       "timeout_ms": 10000
  *     } }
+ *   凭据不进 config(issue#22 终态):cospi env set custom-channel-bridge:BRIDGE_INBOUND_SECRET <值>
+ *   (出站投递再 set custom-channel-bridge:BRIDGE_OUTBOUND_URL;BRIDGE_OUTBOUND_TOKEN 可选,
+ *   配了才带 authorization);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 能力面对账:channel=api.channel 注册标准渠道(ingest 入 Router、send 回企业),
@@ -42,15 +42,19 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "BRIDGE_INBOUND_SECRET", scope: "private", required: true, secret: true, desc: "入站 HMAC 验签密钥(inbound_secret)" },
+    { name: "BRIDGE_OUTBOUND_URL", scope: "private", required: true, secret: true, desc: "出站投递地址(outbound_url,泄露即等于投递权)" },
+    { name: "BRIDGE_OUTBOUND_TOKEN", scope: "private", required: false, secret: true, desc: "出站令牌(配了才带 authorization 头)" },
+  ],
+};
+
 interface ChannelBridgeConfig {
   /** 渠道段名(入 Router 的渠道名,亦作 resolveSender 的 provider)。 */
   name: string;
-  /** 入站 HMAC 密钥(文档示例 "env:BRIDGE_INBOUND_SECRET"),代码零明文。 */
-  inbound_secret: string;
-  /** 出站投递 URL(文档示例 "env:BRIDGE_OUTBOUND_URL")。 */
-  outbound_url: string;
-  /** 出站令牌(文档示例 "env:BRIDGE_OUTBOUND_TOKEN");配了才带 authorization 字段。 */
-  outbound_token?: string;
   /** 入站字段映射,缺省 user/text/target/group。 */
   user_field?: string;
   text_field?: string;
@@ -66,8 +70,9 @@ const MAX_ENTRIES = 512; // 无界表上限:超出淘汰最早项
 
 export default function setup(api: PluginApi, config: ChannelBridgeConfig): void {
   if (!config?.name) throw new Error("custom-channel-bridge: name 必填(渠道段名)");
-  if (!config.inbound_secret) throw new Error("custom-channel-bridge: inbound_secret 必填(入站验签)");
-  if (!config.outbound_url) throw new Error("custom-channel-bridge: outbound_url 必填(出站投递)");
+  const inboundSecret = api.env.require("BRIDGE_INBOUND_SECRET"); // 私键 custom-channel-bridge:BRIDGE_INBOUND_SECRET(缺=装载闸先拦,require 兜底 fail-loud)
+  const outboundUrl = api.env.require("BRIDGE_OUTBOUND_URL"); // 私键 custom-channel-bridge:BRIDGE_OUTBOUND_URL(缺=装载闸先拦,require 兜底 fail-loud)
+  const outboundToken = api.env.get("BRIDGE_OUTBOUND_TOKEN");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const userField = config.user_field ?? "user";
   const textField = config.text_field ?? "text";
@@ -80,8 +85,8 @@ export default function setup(api: PluginApi, config: ChannelBridgeConfig): void
   /** 出站:把回复投递回企业 Webhook;失败 throw 交渠道重试。 */
   async function send(target: string, text: string): Promise<void> {
     const out: Record<string, string> = { target, text: api.redact(text).text };
-    if (config.outbound_token) out.authorization = `Bearer ${config.outbound_token}`;
-    const res = await doFetch(config.outbound_url, {
+    if (outboundToken) out.authorization = `Bearer ${outboundToken}`;
+    const res = await doFetch(outboundUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(out),
@@ -133,7 +138,7 @@ export default function setup(api: PluginApi, config: ChannelBridgeConfig): void
       const raw = await readRaw(req);
       const ts = Number(req.headers["x-cospi-timestamp"]);
       const sig = String(req.headers["x-cospi-signature"] ?? "");
-      if (!signatureOk(config.inbound_secret, sig, ts, raw)) return sendJson(res, 401, { error: "bad signature" });
+      if (!signatureOk(inboundSecret, sig, ts, raw)) return sendJson(res, 401, { error: "bad signature" });
       if (Math.abs(Date.now() / 1000 - ts) > 300) return sendJson(res, 401, { error: "stale timestamp" }); // 防重放
       let body: Record<string, unknown>;
       try {

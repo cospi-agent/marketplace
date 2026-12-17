@@ -1,6 +1,6 @@
 // 零网络测试夹具:mock PluginApi(能力面按真实 PluginApi 形状)+ 注入式 fetch + 模拟 HTTP 入站。
 // 用法:import { makeApi, mockFetch, res, makeReqRes, emitEvent, ok, finish } from "./harness.mjs";
-//   const { api, calls, stateDir } = makeApi({ secrets: ["s3cr3t"] });
+//   const { api, calls, stateDir } = makeApi({ secrets: ["s3cr3t"], env: { MY_TOKEN: "tok", MY_OPTIONAL: undefined } });
 //   const { fetch: fakeFetch, calls: fetchCalls } = mockFetch((call, i) => res(200, { ok: true }));
 //   setup(api, { ...config, fetch: fakeFetch });
 // 约定:插件只 `import type` from "@cospi/plugin"(装载时擦除),运行时导入仅限 node: 内置——
@@ -33,7 +33,7 @@ export function flush() {
  * secrets:已知凭据名单——api.redact 会把它们连同命中计数替换掉(脱敏零泄漏断言用)。
  * personFor:{"provider:external_id": person} 映射,喂 api.knowledge.resolvePerson。
  */
-export function makeApi({ secrets = [], personFor = {} } = {}) {
+export function makeApi({ secrets = [], personFor = {}, env = {} } = {}) {
   const stateDir = mkdtempSync(join(tmpdir(), "cospi-plugin-test-"));
   const calls = {
     submit: [],
@@ -98,6 +98,24 @@ export function makeApi({ secrets = [], personFor = {} } = {}) {
     exec: (provider) => calls.execs.push(provider),
     http: (def) => calls.http.push(def),
     piExtension: (def) => calls.piExtensions.push(def),
+    // api.env mock(issue#22 终态口径,镜像 @cospi/plugin envLookup):键在 env 对象里=已声明,
+    // 值 undefined=已声明未供给(get→undefined);键缺席=未声明即抛(声明即给,未声明不给);带 `:` 键名拒。
+    env: (() => {
+      const lookup = (k) => {
+        if (k.includes(":")) throw new Error(`env "${k}" 读拒(fail-closed):插件只能读自己 scope,键名不带命名空间`);
+        if (!(k in env)) throw new Error(`env "${k}" 未在 manifest env 声明(fail-closed):声明即给,未声明不给`);
+        const v = env[k];
+        return v === "" ? undefined : v;
+      };
+      return {
+        get: lookup,
+        require: (k) => {
+          const v = lookup(k);
+          if (!v) throw new Error(`env "${k}" 缺失或已过期(读取视同缺失)`);
+          return v;
+        },
+      };
+    })(),
     deps: {},
     onStop: (fn) => calls.stops.push(fn),
     log: (msg) => calls.logs.push(msg),

@@ -34,13 +34,13 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 });
 
 state.identities = [{ provider: "msteams", external_id: "29:user1", person_id: "p1" }];
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { TEAMS_APP_ID: "app-123", TEAMS_APP_PASSWORD: "pw-456", COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
-  app_id: "app-123",
-  app_password: "pw-456",
   allow_users: ["29:allow"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   verify_jwt: async (tok) => (tok === "good-jwt" ? { ok: true, appid: "app-123" } : { ok: false }),
   fetch: fakeFetch,
 });

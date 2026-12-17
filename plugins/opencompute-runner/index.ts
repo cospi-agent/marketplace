@@ -5,7 +5,7 @@
 // 本文件是唯一源码入口(自包含、零包依赖);线协议假设与实现一一对应,见 README「线协议假设」。
 //
 // 安全硬闸(全部 fail-closed):
-//   - 宿主明文凭据绝不注入沙箱代码/请求体,只随 Authorization 头;配置凭据只经 "env:VAR" 引用;
+//   - 宿主明文凭据绝不注入沙箱代码/请求体,只随 Authorization 头;凭据经 api.env.require 读取(config 不写凭据字段);
 //   - FunctionSpec/入口代码明文密钥检测命中即拒 deploy 并 api.log(只回规则名,零回显);
 //   - allowHosts 默认空=零外呼(显式白名单),host 形制硬闸(禁 scheme/路径/..);
 //   - timeoutMs/maxArtifactBytes/code 上限越界拒;函数名/entry 形制越界拒(禁路径穿越);
@@ -18,11 +18,17 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "OPENCOMPUTE_TOKEN", scope: "private", required: true, secret: true, desc: "算力平台访问令牌(token)" },
+  ],
+};
+
 export interface OpenComputeConfig {
   /** 平台接入点(https://…;必填,无缺省) */
   endpoint: string;
-  /** Bearer 令牌(登记一律 "env:OPENCOMPUTE_TOKEN",内核 resolveSecrets 或本插件解析,代码零明文) */
-  token?: string;
   /** sync=一次 HTTP 等结果(默认);async=提交后轮询 GET /tasks/:id,长任务不吊在 HTTP 连接上 */
   mode?: "sync" | "async";
   /** 单次 run 缺省预算秒(1..300;调用方 timeoutMs 优先) */
@@ -138,16 +144,6 @@ function mapLogs(v: unknown): string[] | undefined {
   }
 }
 
-/** 配置值两态:内核 resolveSecrets 已解析的明文,或未解析的 "env:VAR" 引用(自取 process.env,fail-closed)。 */
-function secretRef(v: unknown, field: string, hint: string): string {
-  if (typeof v !== "string" || !v) throw new Error(`opencompute: ${field} 必填(登记 "${hint}",代码零明文)`);
-  const m = /^env:([A-Za-z_][A-Za-z0-9_]*)$/.exec(v);
-  if (!m) return v;
-  const got = process.env[m[1]];
-  if (!got) throw new Error(`opencompute: 环境变量未设置: ${m[1]}(配置引用 env:${m[1]})`);
-  return got;
-}
-
 export default async function setup(api: PluginApi, config: OpenComputeConfig): Promise<void> {
   // —— 配置硬闸(fail-closed,装载即拒)——
   if (typeof config?.endpoint !== "string" || !config.endpoint) throw new Error("opencompute: endpoint 必填(https://…)");
@@ -159,7 +155,7 @@ export default async function setup(api: PluginApi, config: OpenComputeConfig): 
   }
   if (ep.protocol !== "https:" && ep.protocol !== "http:") throw new Error("opencompute: endpoint 仅支持 http(s)");
   const endpoint = config.endpoint.replace(/\/+$/, "");
-  const token = secretRef(config.token, "token", "env:OPENCOMPUTE_TOKEN");
+  const token = api.env.require("OPENCOMPUTE_TOKEN"); // 私键 opencompute-runner:OPENCOMPUTE_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
   const mode = config.mode ?? "sync";
   if (mode !== "sync" && mode !== "async") throw new Error(`opencompute: mode 仅支持 sync|async`);
   const timeoutS = config.timeout_s ?? DEFAULT_TIMEOUT_S;

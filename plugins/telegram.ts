@@ -8,13 +8,19 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "TELEGRAM_BOT_TOKEN", scope: "private", required: true, secret: true, desc: "Bot API 令牌(BotFather 签发)" },
+    { name: "TELEGRAM_WEBHOOK_SECRET", scope: "private", required: false, secret: true, desc: "webhook 验签密钥(未配一律 401;polling 模式不用)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface TelegramConfig {
-  /** Telegram Bot API 凭据(登记写 "env:TELEGRAM_BOT_TOKEN",装载时解析成明文)。 */
-  bot_token: string;
   /** 入站模式:webhook(默认)或 polling(getUpdates 长轮询)。 */
   mode?: "webhook" | "polling";
-  /** webhook 验签密钥(登记写 "env:TELEGRAM_WEBHOOK_SECRET");未配置一律 401,不裸奔。 */
-  webhook_secret?: string;
   /** 机器人 @用户名(群聊 mention 判定用,大小写不敏感)。 */
   bot_username?: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
@@ -23,8 +29,6 @@ interface TelegramConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -65,10 +69,11 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/telegram.ts", "name": "telegram", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(webhook 短请求入站;getUpdates 长轮询变体需常驻 Node 宿主);市场清单 transport=webhook
- *     "config": { "bot_token": "env:TELEGRAM_BOT_TOKEN", "mode": "webhook",
- *                 "webhook_secret": "env:TELEGRAM_WEBHOOK_SECRET", "bot_username": "my_cospi_bot",
+ *     "config": { "mode": "webhook", "bot_username": "my_cospi_bot",
  *                 "allow_users": ["12345"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set telegram:TELEGRAM_BOT_TOKEN <值>
+ *   (webhook 模式再 set telegram:TELEGRAM_WEBHOOK_SECRET);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - target 形态 `dm:<chat_id>` / `group:<chat_id>`:chat.type==="private" → dm,group/supergroup → group;
@@ -88,7 +93,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   绑定缓存 Map ≤512(超出淘汰最早项)。
  */
 export default function setup(api: PluginApi, config: TelegramConfig): void {
-  if (!config?.bot_token) throw new Error("telegram: bot_token 必填");
+  const botToken = api.env.require("TELEGRAM_BOT_TOKEN"); // 私键 telegram:TELEGRAM_BOT_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
+  const webhookSecret = api.env.get("TELEGRAM_WEBHOOK_SECRET");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const mode = config.mode ?? "webhook";
   const triggerWords = config.trigger_words ?? ["/cospi"];
@@ -107,8 +113,8 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -179,7 +185,7 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`telegram: bad target "${target}" (want dm:<chat_id>|group:<chat_id>)`);
-    const r = await doFetch(`https://api.telegram.org/bot${config.bot_token}/sendMessage`, {
+    const r = await doFetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chat_id: id, text: api.redact(text).text }),
@@ -267,7 +273,7 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
       method: "POST",
       path: "webhook",
       handler: async (req, res) => {
-        const secret = config.webhook_secret;
+        const secret = webhookSecret;
         const got = header(req as unknown as RawReq, "x-telegram-bot-api-secret-token");
         if (!secret || got !== secret) {
           res.writeHead(401, { "content-type": "application/json" });
@@ -318,7 +324,7 @@ export default function setup(api: PluginApi, config: TelegramConfig): void {
       let offset = 0;
       while (!stopped) {
         try {
-          const r = await doFetch(`https://api.telegram.org/bot${config.bot_token}/getUpdates?offset=${offset}&timeout=50`, {
+          const r = await doFetch(`https://api.telegram.org/bot${botToken}/getUpdates?offset=${offset}&timeout=50`, {
             signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(65_000)]),
           });
           const data = (await r.json()) as { result?: TgUpdate[] };

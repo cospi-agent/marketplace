@@ -22,13 +22,14 @@ import type { PluginApi } from "@cospi/plugin";
  *   api.onEvent → "events";api.effect/api.onEffect → "effect";
  *   api.submit/api.findTicket/api.getTicket/api.closeTicket → "submit";api.http → "http"。
  * 市场侧适配(issue#9):请求体按 async-iterable 读(宿主 http 面契约);网络面可注入(cfg.fetch);
- * 出站评论 body 一律 api.redact 后再进网络。
+ * 出站评论 body 一律 api.redact 后再进网络;凭据经 api.env 读取,config 不写凭据字段。
  *
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/github-sync.ts", "name": "github-sync", "enabled": true,
  *     "permissions": ["events", "effect", "submit", "http"],
- *     "config": { "bot_login": "my-cospi-bot", "token": "env:GITHUB_TOKEN",
- *                 "webhook_secret": "env:GITHUB_WEBHOOK_SECRET", "dispatch_label": "cospi" } }
+ *     "config": { "bot_login": "my-cospi-bot", "dispatch_label": "cospi" } }
+ *   凭据不进 config(issue#22 终态):cospi env set github-sync:GITHUB_TOKEN <值>
+ *   与 github-sync:GITHUB_WEBHOOK_SECRET <值>;私键 `<插件名>:<KEY>`,api.env 读取。
  */
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
@@ -37,14 +38,21 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "GITHUB_TOKEN", scope: "private", required: false, secret: true, desc: "发 issue 评论的凭据(token,出站回写)" },
+    { name: "GITHUB_WEBHOOK_SECRET", scope: "private", required: false, secret: true, desc: "webhook 验签密钥(与 GitHub webhook 配置一致)" },
+  ],
+};
+
 export interface GhConfig {
   base?: string;
-  token?: string;
   bot_login: string;
   dispatch_label?: string;
   user?: string;
   public?: boolean;
-  webhook_secret?: string;
   /** 注入的网络面;缺省 globalThis.fetch。 */
   fetch?: FetchLike;
 }
@@ -101,6 +109,8 @@ function sendJson(res: ServerResponse, code: number, obj: unknown): void {
 
 export default function setup(api: PluginApi, cfg: GhConfig): void {
   if (!cfg?.bot_login) throw new Error("github-sync: bot_login required(防回声锚点)");
+  const token = api.env.get("GITHUB_TOKEN"); // 私键 github-sync:GITHUB_TOKEN(发评论用,缺省不带鉴权头)
+  const webhookSecret = api.env.get("GITHUB_WEBHOOK_SECRET"); // 未配跳过验签(只用于测试/内网)
   const base = cfg.base ?? "https://api.github.com";
   const doFetch: FetchLike = cfg.fetch ?? ((u, i) => fetch(u, i));
   /** 市场侧出口脱敏(issue#9):评论 body 一律过引擎凭据名单后再出门。 */
@@ -131,7 +141,7 @@ export default function setup(api: PluginApi, cfg: GhConfig): void {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ body: scrub(String(p.body ?? "")) }),
     });
@@ -144,7 +154,7 @@ export default function setup(api: PluginApi, cfg: GhConfig): void {
     path: "webhook",
     handler: async (req, res) => {
       const raw = await readBody(req);
-      if (cfg.webhook_secret && !signatureOk(cfg.webhook_secret, req.headers["x-hub-signature-256"], raw)) {
+      if (webhookSecret && !signatureOk(webhookSecret, req.headers["x-hub-signature-256"], raw)) {
         sendJson(res, 401, { error: "bad signature" });
         return true;
       }

@@ -18,9 +18,10 @@ import type { PluginApi } from "@cospi/plugin";
  *     "permissions": ["events", "cron"],
  *     "config": {
  *       "project": "cospi-prod", "logstore": "cospi-events", "region": "cn-hangzhou",
- *       "access_key_id": "env:SLS_ACCESS_KEY_ID", "access_key_secret": "env:SLS_ACCESS_KEY_SECRET",
  *       "batch_max": 50, "flush_interval_s": 30
  *     } }
+ *   凭据不进 config(issue#22 终态):sign 模式 cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值>
+ *   与 sls-shipper:SLS_ACCESS_KEY_SECRET <值>;私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 能力面对账:events=api.onEvent 收域事件,cron=api.every 定时 flush 与退避重试节拍;仅此两项,无挂名。
@@ -38,6 +39,15 @@ type FetchLike = (
   url: string,
   init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "SLS_ACCESS_KEY_ID", scope: "private", required: false, secret: true, desc: "阿里云 AccessKeyId(sign 模式必填;webtracking 免签不用)" },
+    { name: "SLS_ACCESS_KEY_SECRET", scope: "private", required: false, secret: true, desc: "阿里云 AccessKeySecret(sign 模式必填)" },
+  ],
+};
 
 /** 一条待投递日志(采集层归一形状;ES/Loki 等适配层共用)。 */
 export interface LogRecord {
@@ -69,10 +79,6 @@ export interface SlsShipperConfig {
   endpoint?: string;
   /** 投递形态:sign(默认,AK/SK 签名 PutLogs)/ webtracking(免签)。 */
   mode?: "sign" | "webtracking";
-  /** 阿里云 AccessKeyId(sign 模式必填;登记写 "env:SLS_ACCESS_KEY_ID")。 */
-  access_key_id?: string;
-  /** 阿里云 AccessKeySecret(sign 模式必填;登记写 "env:SLS_ACCESS_KEY_SECRET")。 */
-  access_key_secret?: string;
   /** SLS 日志主题(LogGroup.Topic),可选。 */
   topic?: string;
   /** SLS 日志来源(LogGroup.Source),缺省 "cospi"。 */
@@ -257,18 +263,6 @@ export function makeSlsWebtrackingAdapter(opts: {
   };
 }
 
-const ENV_REF_RE = /^env:([A-Za-z_][A-Za-z0-9_]*)$/;
-
-/** 配置值两态:内核 resolveSecrets 已解析的明文,或手装未解析的 "env:VAR" 引用(自取 process.env,fail-closed)。 */
-function secretRef(v: unknown, field: string, hint: string): string {
-  if (typeof v !== "string" || !v) throw new Error(`sls-shipper: ${field} 必填(登记 "${hint}",代码零明文)`);
-  const m = ENV_REF_RE.exec(v);
-  if (!m) return v;
-  const got = process.env[m[1]];
-  if (!got) throw new Error(`sls-shipper: 环境变量未设置: ${m[1]}(配置引用 env:${m[1]})`);
-  return got;
-}
-
 function intIn(v: unknown, dflt: number, lo: number, hi: number, name: string): number {
   const n = v === undefined ? dflt : v;
   if (typeof n !== "number" || !Number.isInteger(n) || n < lo || n > hi) {
@@ -302,8 +296,11 @@ export default function setup(api: PluginApi, config: SlsShipperConfig): void {
   let akid = "";
   let secret = "";
   if (mode === "sign") {
-    akid = secretRef(config.access_key_id, "access_key_id", "env:SLS_ACCESS_KEY_ID");
-    secret = secretRef(config.access_key_secret, "access_key_secret", "env:SLS_ACCESS_KEY_SECRET");
+    akid = api.env.get("SLS_ACCESS_KEY_ID") ?? "";
+    secret = api.env.get("SLS_ACCESS_KEY_SECRET") ?? "";
+    if (!akid || !secret) {
+      throw new Error("sls-shipper: sign 模式需 SLS_ACCESS_KEY_ID/SLS_ACCESS_KEY_SECRET(cospi env set sls-shipper:SLS_ACCESS_KEY_ID <值> / sls-shipper:SLS_ACCESS_KEY_SECRET <值>;免签可改 mode:\"webtracking\")");
+    }
   }
   const events = config.events;
   if (events !== undefined && (!Array.isArray(events) || events.some((t) => typeof t !== "string"))) {

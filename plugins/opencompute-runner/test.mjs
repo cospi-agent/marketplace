@@ -1,6 +1,6 @@
 // opencompute-runner 测试:零网络,fetch 全注入 mockFetch(`node plugins/opencompute-runner/test.mjs`)。
-// 覆盖:①装载注册(Runner 全档/capabilities/provides/onStop) ②配置硬闸(env: 凭据解析与 fail-closed、
-// endpoint/mode/timeout_s/default_allow_hosts 形制) ③health 成功/失败 ④run sync 成功/失败/错误格式映射
+// 覆盖:①装载注册(Runner 全档/capabilities/provides/onStop) ②配置硬闸(OPENCOMPUTE_TOKEN 经
+// api.env.require 读取与 fail-closed、endpoint/mode/timeout_s/default_allow_hosts 形制) ③health 成功/失败 ④run sync 成功/失败/错误格式映射
 // (400/401/畸形/网络) ⑤run async 提交+轮询终态(D1 行列映射)/终态失败/预算超时/401
 // ⑥deploy→invoke→remove 全生命周期(线协议面:POST /functions、POST /functions/:name/invoke、
 // DELETE /functions/:name) ⑦安全硬闸(明文密钥 FunctionSpec/代码拒 deploy、allowHosts 非法与路径穿越拒、
@@ -15,8 +15,6 @@ const ENDPOINT = "https://opencompute.example.test"; // 保留测试域,零真�
 const TOKEN = "oc-test-tok-s3cr3t-9876"; // 假凭据(仅测试内存)
 const INJECT = "leak-hush-s3cr3t"; // 注入密钥:出站 body/日志/拒绝消息必须零明文
 
-process.env.OPENCOMPUTE_TOKEN = TOKEN;
-
 function router(...rules) {
   return (call) => {
     for (const [m, re, reply] of rules) {
@@ -28,11 +26,11 @@ function router(...rules) {
 
 const HEALTH_OK = ["GET", /\/health$/, () => res(200, { ok: true, runtime: "oc-test" })];
 
-async function boot(handler, cfg = {}) {
-  const { api, calls } = makeApi();
+async function boot(handler, cfg = {}, env = { OPENCOMPUTE_TOKEN: TOKEN }) {
+  const { api, calls } = makeApi({ env });
   const fn = typeof handler === "function" ? handler : router(...(Array.isArray(handler[0]) ? handler : [handler]));
   const { fetch: fakeFetch, calls: fetches } = mockFetch(fn);
-  await setup(api, { endpoint: ENDPOINT, token: "env:OPENCOMPUTE_TOKEN", fetch: fakeFetch, ...cfg });
+  await setup(api, { endpoint: ENDPOINT, fetch: fakeFetch, ...cfg });
   return { api, calls, fetches, provider: calls.execs[0] };
 }
 
@@ -59,16 +57,21 @@ ok(A.calls.logs.some((l) => l.includes("healthy")), "①装载即 health 探测�
 // —— ② 配置硬闸 ——
 const bootHealth = A.fetches[0];
 ok(bootHealth.url === `${ENDPOINT}/health`, "②health 探测打到 GET /health");
-ok(bootHealth.headers.authorization === `Bearer ${TOKEN}`, "②token 经 env:OPENCOMPUTE_TOKEN 解析(仅 Authorization 头)");
+ok(bootHealth.headers.authorization === `Bearer ${TOKEN}`, "②token 经 api.env.require(OPENCOMPUTE_TOKEN) 读取(仅 Authorization 头)");
 {
-  const saved = process.env.OPENCOMPUTE_TOKEN;
-  delete process.env.OPENCOMPUTE_TOKEN;
-  await rejectSetup("②env 变量缺失 → 装载即拒(fail-closed)", { token: "env:OPENCOMPUTE_TOKEN" });
-  process.env.OPENCOMPUTE_TOKEN = saved;
+  // 凭据不进 config(issue#22 终态):OPENCOMPUTE_TOKEN 未供给 = api.env.require 抛错,装载即拒
+  const { api } = makeApi({ env: { OPENCOMPUTE_TOKEN: undefined } });
+  const { fetch: fakeFetch } = mockFetch(router(HEALTH_OK));
+  let err = "";
+  try {
+    await setup(api, { endpoint: ENDPOINT, fetch: fakeFetch });
+  } catch (e) {
+    err = String(e.message);
+  }
+  ok(err.includes("OPENCOMPUTE_TOKEN"), `②OPENCOMPUTE_TOKEN 未供给 → api.env.require 抛错装载即拒(${err.slice(0, 40)})`);
 }
 await rejectSetup("②endpoint 非法(ftp)→ 拒", { endpoint: "ftp://x.example.test" });
 await rejectSetup("②endpoint 非法(非 URL)→ 拒", { endpoint: "not a url" });
-await rejectSetup("②token 缺失 → 拒", { token: undefined });
 await rejectSetup("②mode 非法 → 拒", { mode: "batch" });
 await rejectSetup("②timeout_s 越界 → 拒", { timeout_s: 0 });
 await rejectSetup("②default_allow_hosts 非法(scheme)→ 拒", { default_allow_hosts: ["https://evil.example.test"] });

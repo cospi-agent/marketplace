@@ -32,7 +32,7 @@ function makeRemote() {
 
 /** 一个节点:harness api + 自挂 api.node/api.sync(带调用记录)。shape="kernel" 走内核真源形状。 */
 function makeNode({ id, role, remote, secrets = [], facts = [], shape = "issue" }) {
-  const { api, calls, stateDir } = makeApi({ secrets });
+  const { api, calls, stateDir } = makeApi({ secrets, env: { GIT_TOKEN: undefined } });
   const syncCalls = { exportDelta: [], importRecords: [] };
   const pool = facts.slice();
   api.node = shape === "kernel" ? { id, role } : { node_id: id, role };
@@ -118,7 +118,7 @@ const fact = (origin_node, entity_type, entity_id, seq, payload) => ({
 // ── fail-fast:配置与内核原语 ─────────────────────────────────────────────────
 {
   const withPrim = () => {
-    const a = makeApi();
+    const a = makeApi({ env: { GIT_TOKEN: undefined } });
     a.api.node = { node_id: "x1", role: "primary" };
     a.api.sync = { exportDelta: () => ({ records: [], next_cursor: "" }), importRecords: () => ({ ok: true, imported: 0 }) };
     return a.api;
@@ -127,8 +127,8 @@ const fact = (origin_node, entity_type, entity_id, seq, payload) => ({
   expectThrow(() => setup(withPrim(), { mode: "weird", remote: "/tmp/x.git" }), /config\.mode/, "fail-fast:mode 非法装载即抛");
   expectThrow(() => setup(withPrim(), { mode: "personal" }), /config\.remote/, "fail-fast:remote 缺失装载即抛");
   expectThrow(() => setup(withPrim(), { mode: "personal", remote: "/x/../y.git", overlay_paths: ["../skills/"] }), /overlay_paths/, "fail-fast:overlay_paths 逃逸即抛");
-  expectThrow(() => setup(makeApi().api, { mode: "personal", remote: "/tmp/x.git" }), /cospi#52/, "api.node/api.sync 缺失装载即抛");
-  const noSync = makeApi().api;
+  expectThrow(() => setup(makeApi({ env: { GIT_TOKEN: undefined } }).api, { mode: "personal", remote: "/tmp/x.git" }), /cospi#52/, "api.node/api.sync 缺失装载即抛");
+  const noSync = makeApi({ env: { GIT_TOKEN: undefined } }).api;
   noSync.node = { node_id: "x", role: "primary" };
   expectThrow(() => setup(noSync, { mode: "personal", remote: "/tmp/x.git" }), /cospi#52/, "仅缺 api.sync 同样即抛");
 }

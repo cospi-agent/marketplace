@@ -15,12 +15,11 @@
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `interval_s` | | 归档周期(秒),缺省 900 |
-| `remote_url` | | 归档仓推送远端(建议登记 `env:ARCHIVE_REMOTE_URL`);缺省=纯本地 git 仓,不推 |
 | `sessions` | | 是否复制 pi worker 会话树(完整 agent transcript),缺省 true |
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY> <值>`)
 
-- `env:ARCHIVE_REMOTE_URL` —— 归档仓远端地址(如内网 bare 仓路径或 SSH URL)。不配则归档只落本地。
+- `cospi env set archive:ARCHIVE_REMOTE_URL <值>` —— 归档仓远端地址(如内网 bare 仓路径或 SSH URL),`api.env` 读取、不进 config。不配则归档只落本地。
 
 ## 行为契约
 
@@ -28,7 +27,7 @@
 - **幂等**:无新行 → 零新提交;Router 对话按 `(session,seq)` 合并重写(重发同 seq 替换不重复追加);ticket 快照按更新重写;events/usage 按天 JSONL 只追加新行。
 - **版本对象**:每件导出物落 `objects/<ab>/<sha256>`(内容寻址,按摘要去重)+ 工作树同内容物化(人读/审计面);每轮出一份 manifest(`manifest.json` = 最新,`manifests/<digest>.json` 留历史,父链连版本序列;digest 派生与 core `MemVersionStore.putManifest` 同构)。**非 git provider 校验口径**:`fetch(digest) → verify(sha256) → materialize`,拿 `manifest.json` 的 entries 逐条对 `objects/` 验摘要即可,git 仓只是 provider 之一。
 - **会话五件套(SessionStore 口径)**:每个会话出 `sessions/<ticket>/session.json` = 当时的资产版本(`ticket.asset_sha`)、模型配置引用(`model_alias`)、工具与权限快照(`caps`/`exec_hint`)、消息及工具调用记录(会话树 blob 的内容寻址引用)、恢复检查点(assets/model/tools/generation/ts;`generation` 取该票执行代次=assignment 序号)。**查看历史 / 检查点续跑 / 从历史节点分叉三操作归内核 SessionStore**,本导出只留痕,不承担会话恢复;出站副作用幂等由 `once_key` 保证,恢复后人工确认。
-- **归档形态**:`<stateDir>/archive/` 下 `objects/`、`manifest.json`/`manifests/`、`tickets/<id>.json`、`router/<session>.jsonl`、`events/day-*.jsonl`、`usage/day-*.jsonl`、`sessions/<ticket>/`(含 `session.json`);每轮 `git add -A` + commit(带计数),有 `remote_url` 才 push(git=审计导出实现之一)。
+- **归档形态**:`<stateDir>/archive/` 下 `objects/`、`manifest.json`/`manifests/`、`tickets/<id>.json`、`router/<session>.jsonl`、`events/day-*.jsonl`、`usage/day-*.jsonl`、`sessions/<ticket>/`(含 `session.json`);每轮 `git add -A` + commit(带计数),有远端(`ARCHIVE_REMOTE_URL`)才 push(git=审计导出实现之一)。
 - 推送失败只记日志(`push failed: …`),commit 与游标照常推进,下轮不重导。
 
 ## 安全边界
@@ -40,7 +39,7 @@
 
 ## 完整可复制配置示例
 
-plugins.json 条目(config 全量,凭据零明文):
+plugins.json 条目(config 全量,凭据零明文;推送远端不进 config,`cospi env set archive:ARCHIVE_REMOTE_URL <值>` 供给、`api.env` 读取):
 
 ```json
 {
@@ -52,7 +51,6 @@ plugins.json 条目(config 全量,凭据零明文):
   "min_core_version": "0.3.0",
   "config": {
     "interval_s": 900,
-    "remote_url": "env:ARCHIVE_REMOTE_URL",
     "sessions": true
   }
 }

@@ -74,7 +74,7 @@ const cfg = { bot_login: "my-cospi-bot", dispatch_label: "cospi" };
 
 // ---- setup fail-fast ----
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined } });
   let err = "";
   try {
     setup(api, {});
@@ -84,7 +84,7 @@ const cfg = { bot_login: "my-cospi-bot", dispatch_label: "cospi" };
   ok(err.includes("bot_login required"), "缺 bot_login → 明确抛错");
 }
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined } });
   let err = "";
   try {
     setup(api, { bot_login: "b" });
@@ -98,8 +98,8 @@ const cfg = { bot_login: "my-cospi-bot", dispatch_label: "cospi" };
 const hmac256 = (secret, raw) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
 const hmacRaw = (secret, raw) => createHmac("sha256", secret).update(raw).digest("hex");
 
-function webhookOf(setupFn, config) {
-  const made = makeApi({ secrets: [SECRET] });
+function webhookOf(setupFn, config, env = { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined }) {
+  const made = makeApi({ secrets: [SECRET], env });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
   setupFn(made.api, { ...config, fetch: doFetch });
   const wh = made.calls.http.find((h) => h.path === "webhook");
@@ -115,7 +115,7 @@ async function fire(wh, payload, headers) {
 
 // ---- GitHub webhook:验签/派单/归并/防环/关闭 ----
 {
-  const { api, calls, wh } = webhookOf(setup, { provider: "github", bot_login: "my-cospi-bot", token: "tok", webhook_secret: "hs", user: "u1", public: true });
+  const { api, calls, wh } = webhookOf(setup, { provider: "github", bot_login: "my-cospi-bot", user: "u1", public: true }, { GIT_PLATFORM_TOKEN: "tok", GIT_SYNC_WEBHOOK_SECRET: "hs" });
   const tickets = new Map();
   const closed = [];
   api.findTicket = (origin) => tickets.get(origin) ?? null;
@@ -171,7 +171,7 @@ async function fire(wh, payload, headers) {
 
 // ---- GitLab webhook:X-Gitlab-Token 对时恒比/派单/防环/关闭 ----
 {
-  const { api, calls, wh } = webhookOf(setup, { provider: "gitlab", api_base: "https://gitlab.example.com/api/v4", bot_login: "my-cospi-bot", webhook_secret: "gl" });
+  const { api, calls, wh } = webhookOf(setup, { provider: "gitlab", api_base: "https://gitlab.example.com/api/v4", bot_login: "my-cospi-bot" }, { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: "gl" });
   api.findTicket = () => null;
   const glIssue = (action, labels = [{ title: "cospi" }]) => ({
     object_kind: "issue",
@@ -218,7 +218,7 @@ async function fire(wh, payload, headers) {
 
 // ---- Gitea webhook:X-Gitea-Token / X-Gitea-Signature(HMAC)双路径 ----
 {
-  const { api, calls, wh } = webhookOf(setup, { provider: "gitea", api_base: "https://gitea.example.com/api/v1", bot_login: "my-cospi-bot", webhook_secret: "gt" });
+  const { api, calls, wh } = webhookOf(setup, { provider: "gitea", api_base: "https://gitea.example.com/api/v1", bot_login: "my-cospi-bot" }, { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: "gt" });
   api.findTicket = () => null;
   const issue = { action: "opened", repository: { full_name: "o/r" }, issue: { number: 5, title: "T", body: "B", labels: [{ name: "cospi" }] } };
   {
@@ -249,7 +249,7 @@ async function fire(wh, payload, headers) {
 
 // ---- 出站:stage.changed → 幂等回写入队(仅本平台来源票) ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined } });
   api.getTicket = (id) => ({ id, stage: "open", origin: "gitlab:g/p#3" });
   setup(api, { provider: "gitlab", api_base: "https://gitlab.example.com/api/v4", bot_login: "b", fetch: mockFetch(() => res(201, {})).fetch });
   const effBefore = calls.effect.length;
@@ -266,9 +266,9 @@ async function fire(wh, payload, headers) {
 
 // ---- 回写 handler:三平台评论 API 请求形状 + 出站脱敏 + 失败抛回 ----
 {
-  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET] });
+  const { api: a2, calls: c2 } = makeApi({ secrets: [SECRET], env: { GIT_PLATFORM_TOKEN: "tok", GIT_SYNC_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
-  setup(a2, { provider: "github", bot_login: "b", token: "tok", fetch: doFetch });
+  setup(a2, { provider: "github", bot_login: "b", fetch: doFetch });
   const h = c2.onEffect.get("git_writeback")[0];
   await h({ repo: "o/r", issue: 7, body: `cospi:stage:ready ${SECRET}` });
   const call = fcalls[0];
@@ -277,9 +277,9 @@ async function fire(wh, payload, headers) {
   ok(!call.body.includes(SECRET) && call.body.includes("[REDACTED]"), "评论 body 出站脱敏(原文零泄漏)");
 }
 {
-  const { api: a3, calls: c3 } = makeApi({ secrets: [SECRET] });
+  const { api: a3, calls: c3 } = makeApi({ secrets: [SECRET], env: { GIT_PLATFORM_TOKEN: "tok", GIT_SYNC_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
-  setup(a3, { provider: "gitlab", api_base: "https://gitlab.example.com/api/v4", bot_login: "b", token: "tok", fetch: doFetch });
+  setup(a3, { provider: "gitlab", api_base: "https://gitlab.example.com/api/v4", bot_login: "b", fetch: doFetch });
   const h = c3.onEffect.get("git_writeback")[0];
   await h({ repo: "g/p", issue: 3, body: `cospi:stage:ready ${SECRET}` });
   const call = fcalls[0];
@@ -287,9 +287,9 @@ async function fire(wh, payload, headers) {
   ok(call.headers["private-token"] === "tok" && !call.body.includes(SECRET) && call.body.includes("[REDACTED]"), "GitLab private-token 鉴权头 + body 脱敏");
 }
 {
-  const { api: a4, calls: c4 } = makeApi({ secrets: [SECRET] });
+  const { api: a4, calls: c4 } = makeApi({ secrets: [SECRET], env: { GIT_PLATFORM_TOKEN: "tok", GIT_SYNC_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
-  setup(a4, { provider: "gitea", api_base: "https://gitea.example.com/api/v1", bot_login: "b", token: "tok", fetch: doFetch });
+  setup(a4, { provider: "gitea", api_base: "https://gitea.example.com/api/v1", bot_login: "b", fetch: doFetch });
   const h = c4.onEffect.get("git_writeback")[0];
   await h({ repo: "o/r", issue: 5, body: `cospi:stage:ready ${SECRET}` });
   const call = fcalls[0];
@@ -297,7 +297,7 @@ async function fire(wh, payload, headers) {
   ok(call.headers.authorization === "token tok" && !call.body.includes(SECRET) && call.body.includes("[REDACTED]"), "Gitea token 鉴权头 + body 脱敏");
 }
 {
-  const { api: a5, calls: c5 } = makeApi();
+  const { api: a5, calls: c5 } = makeApi({ env: { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch } = mockFetch(() => res(500, {}));
   setup(a5, { provider: "github", bot_login: "b", api_base: "https://gh.example.com/api/v3", fetch: doFetch });
   const h = c5.onEffect.get("git_writeback")[0];
@@ -311,7 +311,7 @@ async function fire(wh, payload, headers) {
 }
 {
   // remote 自动识别直接体现在回写 URL(GHE/自建走 host 级 API base)
-  const { api: a6, calls: c6 } = makeApi();
+  const { api: a6, calls: c6 } = makeApi({ env: { GIT_PLATFORM_TOKEN: undefined, GIT_SYNC_WEBHOOK_SECRET: undefined } });
   const { fetch: doFetch, calls: fcalls } = mockFetch(() => res(201, {}));
   setup(a6, { bot_login: "b", remote: "git@gitlab.example.com:g/p.git", fetch: doFetch });
   const h = c6.onEffect.get("git_writeback")[0];

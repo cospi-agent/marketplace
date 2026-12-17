@@ -44,28 +44,29 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, {});
 });
 
-// ① 配置校验失败不启动
+// ① 配置校验失败不启动(必填 env 缺失:api.env.require 抛错)
 {
-  let threw = false;
+  let err = null;
   try {
-    setup(makeApi().api, { homeserver: HS, user_id: USER_ID });
-  } catch {
-    threw = true;
+    setup(makeApi({ env: { MATRIX_ACCESS_TOKEN: undefined, COSPI_TOKEN: undefined } }).api, { homeserver: HS, user_id: USER_ID });
+  } catch (e) {
+    err = e;
   }
-  ok(threw, "①缺 access_token → setup 抛错(校验失败不启动)");
+  ok(!!err && String(err.message).includes("MATRIX_ACCESS_TOKEN"), "①缺 MATRIX_ACCESS_TOKEN → api.env.require 抛错(setup 不启动)");
 }
 
 // —— 实例 A ——
 state.identities = [{ provider: "matrix", external_id: "@alice:example.com", person_id: "p1" }];
-const { api, calls, stateDir } = makeApi({ secrets: [SECRET] });
+const { api, calls, stateDir } = makeApi({
+  secrets: [SECRET],
+  env: { MATRIX_ACCESS_TOKEN: ACCESS, COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
   homeserver: HS,
-  access_token: ACCESS,
   user_id: USER_ID,
   filter_room_ids: ["!dm:example.com", "!grp:example.com"],
   allow_users: ["@allowed:example.com"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 
@@ -237,7 +238,7 @@ await delay(50);
   }
   ok(!threw, "⑤实例 A onStop 不抛(abort + await 循环退出)");
 
-  const instB = makeApi({ secrets: [SECRET] });
+  const instB = makeApi({ secrets: [SECRET], env: { MATRIX_ACCESS_TOKEN: ACCESS, COSPI_TOKEN: "daemon-tok" } });
   instB.api.stateDir = stateDir; // 同一 stateDir → 续用持久化 since
   const { fetch: f2, calls: c2 } = mockFetch(async (call) => {
     if (call.url.includes("/_matrix/client/v3/sync")) {
@@ -248,10 +249,8 @@ await delay(50);
   });
   setup(instB.api, {
     homeserver: HS,
-    access_token: ACCESS,
     user_id: USER_ID,
     daemon_url: "http://127.0.0.1:3999",
-    daemon_token: "daemon-tok",
     fetch: f2,
   });
   await delay(20);

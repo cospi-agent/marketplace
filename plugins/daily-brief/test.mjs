@@ -61,7 +61,7 @@ END:VCALENDAR`;
 
 // ---- setup fail-fast ----
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   let err = "";
   try {
     setup(api, { hour: 24 });
@@ -71,19 +71,19 @@ END:VCALENDAR`;
   ok(err.includes("hour"), "hour 越界 → 装载即拒");
 }
 {
-  const { api } = makeApi();
+  const { api } = makeApi({ env: { DAILY_BRIEF_ICS_URL: "ftp://cal.example.com/me.ics" } });
   let err = "";
   try {
-    setup(api, { sources: { ics_url: "ftp://cal.example.com/me.ics" } });
+    setup(api, {});
   } catch (e) {
     err = String(e.message);
   }
-  ok(err.includes("http(s)"), "非 http(s) 日历源 → 装载即拒");
+  ok(err.includes("http(s)"), "非 http(s) 日历源(DAILY_BRIEF_ICS_URL)→ 装载即拒");
 }
 
 // ---- 聚合简报:ICS + 待办 + 邮件 + 归档进展,频道约定,脱敏 ----
 {
-  const { api, calls } = makeApi({ secrets: [SECRET] });
+  const { api, calls } = makeApi({ secrets: [SECRET], env: { DAILY_BRIEF_ICS_URL: "https://cal.example.com/me.ics" } });
   const notesDir = mkdtempSync(join(tmpdir(), "cospi-db-notes-"));
   writeFileSync(
     join(notesDir, "todo.md"),
@@ -122,7 +122,7 @@ END:VCALENDAR`;
     hour: 9,
     channel: "feishu",
     target: "oc_1",
-    sources: { ics_url: "https://cal.example.com/me.ics", notes_dir: notesDir },
+    sources: { notes_dir: notesDir },
     fetch: fakeFetch,
     now: () => FIXED.getTime(),
   });
@@ -149,13 +149,13 @@ for (const [label, handler] of [
   ["坏格式", () => res(200, "definitely not ical")],
   ["HTTP 500", () => res(500, "boom")],
 ]) {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: "https://cal.example.com/me.ics" } });
   const notesDir = mkdtempSync(join(tmpdir(), "cospi-db-notes-"));
   writeFileSync(join(notesDir, "t.md"), `- [ ] 降级也要见的待办\n`);
   const { fetch: fakeFetch } = mockFetch(handler);
   setup(api, {
     hour: 9,
-    sources: { ics_url: "https://cal.example.com/me.ics", notes_dir: notesDir },
+    sources: { notes_dir: notesDir },
     fetch: fakeFetch,
     now: () => FIXED.getTime(),
   });
@@ -168,14 +168,14 @@ for (const [label, handler] of [
 
 // ---- 无数据不崩溃:最小简报 vs skip_when_empty ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   setup(api, { hour: 9, now: () => FIXED.getTime() });
   await calls.every[0].job();
   ok(calls.submit.length === 1 && calls.submit[0].text.includes("今日暂无日程、待办与新进展。"), "无数据 → 产最小简报照发,不崩溃");
   ok(calls.submit[0].channel === "cron:daily-brief", "channel/target 都缺省 → cron:daily-brief");
 }
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   setup(api, { hour: 9, skip_when_empty: true, now: () => FIXED.getTime() });
   await calls.every[0].job();
   ok(calls.submit.length === 0, "无数据 + skip_when_empty → 跳过不发");
@@ -183,7 +183,7 @@ for (const [label, handler] of [
 
 // ---- hour 模式:当日幂等 + 次日重发 + 小时不匹配不发 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   let nowMs = new Date(2026, 11, 16, 9, 0, 0).getTime();
   setup(api, { hour: 9, channel: "web", now: () => nowMs });
   const job = calls.every[0].job;
@@ -202,7 +202,7 @@ for (const [label, handler] of [
 
 // ---- cron_s 模式:固定节拍直发(不受 hour/当日约束) ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   setup(api, { cron_s: 7200, now: () => FIXED.getTime() });
   ok(calls.every[0].seconds === 7200, "cron_s 模式:按固定间隔注册");
   await calls.every[0].job();
@@ -212,7 +212,7 @@ for (const [label, handler] of [
 
 // ---- notes_dir 缺失 → 优雅降级不崩溃 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: undefined } });
   setup(api, { hour: 9, sources: { notes_dir: "/nonexistent/notes-dir" }, now: () => FIXED.getTime() });
   await calls.every[0].job();
   ok(calls.submit.length === 1, "notes_dir 缺失 → 降级照发最小简报");
@@ -220,9 +220,9 @@ for (const [label, handler] of [
 
 // ---- onStop:停机后任务不再跑 ----
 {
-  const { api, calls } = makeApi();
+  const { api, calls } = makeApi({ env: { DAILY_BRIEF_ICS_URL: "https://cal.example.com/me.ics" } });
   const { fetch: fakeFetch, calls: fetchCalls } = mockFetch(() => res(200, ""));
-  setup(api, { hour: 9, sources: { ics_url: "https://cal.example.com/me.ics" }, fetch: fakeFetch, now: () => FIXED.getTime() });
+  setup(api, { hour: 9, fetch: fakeFetch, now: () => FIXED.getTime() });
   for (const fn of calls.stops) fn();
   await calls.every[0].job();
   ok(calls.submit.length === 0 && fetchCalls.length === 0, "onStop 后 tick 直接返回(零拉取零推送)");

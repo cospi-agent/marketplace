@@ -62,14 +62,13 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
 
 const row = (rowid, text, handle, chat_guid, is_group) => ({ rowid, text, handle, chat_guid, is_group });
 
-const A = makeApi({ secrets: [SECRET] });
+const A = makeApi({ secrets: [SECRET], env: { COSPI_TOKEN: "daemon-tok" } });
 setup(A.api, {
   outbox_interval_s: 0.02,
   db_query: fakeQuery,
   spawn: fakeSpawn,
   allow_users: ["+1555000200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 
@@ -111,7 +110,7 @@ ok(cursorOf(A.stateDir) === 9, "③游标推进到 ROWID=9");
 // —— ④ 重启不重拉(游标落 <stateDir> 文件持久化)——
 for (const fn of A.calls.stops) await fn();
 state.queries.length = 0;
-const B = makeApi({ secrets: [SECRET] });
+const B = makeApi({ secrets: [SECRET], env: { COSPI_TOKEN: "daemon-tok" } });
 writeFileSync(join(B.stateDir, "imessage-cursor.json"), "9"); // 模拟重启后从持久化游标续跑
 setup(B.api, {
   outbox_interval_s: 0.02,
@@ -119,7 +118,6 @@ setup(B.api, {
   spawn: fakeSpawn,
   allow_users: ["+1555000200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 state.queue.push([row(10, "third", "+15551234", "iMessage;-;+15551234", 0)]);
@@ -194,14 +192,13 @@ ok(!!firstIncr && firstIncr.params[0] === 9, "④重启后查询从持久化游�
 }
 {
   // send_command 前缀拼参:<cmd…> <target-id> <redacted text>
-  const C = makeApi({ secrets: [SECRET] });
+  const C = makeApi({ secrets: [SECRET], env: { COSPI_TOKEN: "daemon-tok" } });
   setup(C.api, {
     outbox_interval_s: 0.02,
     db_query: fakeQuery,
     spawn: fakeSpawn,
     send_command: "imsg send --db /tmp/c.db",
     daemon_url: "http://127.0.0.1:3999",
-    daemon_token: "daemon-tok",
     fetch: fakeFetch,
   });
   await C.calls.channels[0].send("group:chatX", `password is ${SECRET}!`);

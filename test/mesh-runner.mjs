@@ -168,7 +168,7 @@ function makeFakeRunner({ onRun } = {}) {
 }
 
 // ── 世界:Hub + 回环服务器 + node-a(闸全关) / node-b(闸全开) / node-c(预算/限额收窄) ──
-const hub = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B, TOKEN_C] });
+const hub = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B, TOKEN_C], env: { MESH_NODE_TOKEN: undefined } });
 hub.api.node = { node_id: "hub-1", role: "primary" };
 setup(hub.api, {
   mode: "hub",
@@ -201,11 +201,11 @@ const runnerC = makeFakeRunner({
 });
 
 function startNode(nodeId, token, tags, extra, deps) {
-  const w = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B, TOKEN_C] });
+  const w = makeApi({ secrets: [SECRET_NOTE, TOKEN_A, TOKEN_B, TOKEN_C], env: { MESH_NODE_TOKEN: token } });
   w.api.node = { node_id: nodeId, role: "satellite" };
   w.api.deps = deps;
   const uplink = recordingFetch();
-  setup(w.api, { mode: "node", hub_url: hubUrl, token, tags, allow_persons: ["alice"], heartbeat_s: 30, fetch: uplink.fetch, ...extra });
+  setup(w.api, { mode: "node", hub_url: hubUrl, tags, allow_persons: ["alice"], heartbeat_s: 30, fetch: uplink.fetch, ...extra });
   return { ...w, uplink };
 }
 // deps facet 契约三态:reveal / facets() / 内核 v2 直键
@@ -401,7 +401,7 @@ for (const fn of [...hub.calls.stops]) await fn();
 // ── 双进程回环:node 子进程跑从节点,loopback 注册 → mesh:<node_id> 跨进程执行 ─────────────
 {
   const TOKEN_PROC = "tok-mesh-proc-444";
-  const hub2 = makeApi({ secrets: [SECRET_NOTE, TOKEN_PROC] });
+  const hub2 = makeApi({ secrets: [SECRET_NOTE, TOKEN_PROC], env: { MESH_NODE_TOKEN: undefined } });
   hub2.api.node = { node_id: "hub-2", role: "primary" };
   setup(hub2.api, { mode: "hub", heartbeat_s: 30, max_hops: 3, nodes: { "proc-node": { token: TOKEN_PROC, allowed_tags: ["proc"] } } });
   const conns2 = [];
@@ -424,13 +424,12 @@ const runner = {
   invoke: async (name) => ({ ok: true, output: JSON.stringify({ invoked: name, pid: process.pid }), logs: [] }),
   remove: async () => {},
 };
-const w = makeApi({ secrets: [${JSON.stringify(SECRET_NOTE)}] });
+const w = makeApi({ secrets: [${JSON.stringify(SECRET_NOTE)}], env: { MESH_NODE_TOKEN: ${JSON.stringify(TOKEN_PROC)} } });
 w.api.node = { node_id: "proc-node", role: "satellite" };
 w.api.deps = { "l2-runner": runner };
 setup(w.api, {
   mode: "node",
   hub_url: ${JSON.stringify(hubUrl2)},
-  token: ${JSON.stringify(TOKEN_PROC)},
   tags: ["proc"],
   runner_caps: ["ephemeral", "deployed"],
   allow_remote_ephemeral: true,

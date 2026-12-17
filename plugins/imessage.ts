@@ -24,6 +24,14 @@ interface ChildLike {
 }
 type SpawnLike = (command: string, args: string[], opts?: { signal?: AbortSignal }) => ChildLike;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface IMessageConfig {
   /** Messages 数据库路径;缺省 ~/Library/Messages/chat.db(只读打开)。 */
   db_path?: string;
@@ -37,8 +45,6 @@ interface IMessageConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   /** 可注入查询面(测试假 DB);缺省 node:sqlite 只读查询 chat.db。 */
   db_query?: DbQuery;
   /** 可注入执行体(测试假 spawn);缺省 node:child_process.spawn。 */
@@ -65,7 +71,9 @@ function str(v: unknown): string {
  *     "requires_host": ["local-process"], "min_core_version": "0.3.0",  // 本机 Messages 库短读轮询 + osascript 出站;市场清单 transport=webhook(非长连接入站)
  *     "config": { "db_path": "~/Library/Messages/chat.db", "outbox_interval_s": 2,
  *                 "allow_users": ["+8613800000000"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set imessage:COSPI_TOKEN <值>
+ *   (shared 键,daemon 受信面令牌;不配读 <stateDir>/daemon.secret);api.env 读取。
  *
  * 关键设计与不变量:
  * - permissions 只有 ["channel"]:无 http 入站(本地轮询,不起端口)。
@@ -112,8 +120,8 @@ export default function setup(api: PluginApi, config: IMessageConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {

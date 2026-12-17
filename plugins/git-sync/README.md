@@ -21,8 +21,8 @@
 | `provider` | | 显式 provider:`github` / `gitlab` / `gitea`;缺省按 `api_base`/`remote` 自动识别 |
 | `api_base` | | 显式 API base(GHE/自建实例);缺省按 provider 从 remote 推导 |
 | `remote` | | 显式托管仓 remote URL(测试/多 remote 时指定,provider 探测用) |
-| `token` | | 平台访问凭据(发评论用);登记写 `env:GIT_PLATFORM_TOKEN` |
-| `webhook_secret` | | webhook 验签密钥(见下方按平台机制);登记写 `env:GIT_SYNC_WEBHOOK_SECRET`。未配置则跳过验签——**只用于测试/内网** |
+| `GIT_PLATFORM_TOKEN`(env) | | 平台访问凭据(发评论用);`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>` 供给,凭据不进 config |
+| `GIT_SYNC_WEBHOOK_SECRET`(env) | | webhook 验签密钥(见下方按平台机制);`cospi env set git-sync:GIT_SYNC_WEBHOOK_SECRET <值>` 供给。未供给则跳过验签——**只用于测试/内网** |
 | `dispatch_label` | | 派单标签,缺省 `cospi`:带此标签的 issue 才建票 |
 | `user` | | 建票署名,缺省 provider 名 |
 | `public` | | 建票是否公开 |
@@ -30,10 +30,10 @@
 
 provider、api_base、remote 三选一即可定位实例:显式 `provider` 优先;给 `api_base` 按形态识别(`/api/v4`→gitlab、`/api/v1`→gitea、`/api/v3` 或 github.com→github);再退 `remote` URL 探测(git@ 与 https:// 同款归一,gitlab/gitea|forgejo/github 主机名判定)。gitlab/gitea 自建实例需给出实例地址(api_base 或 remote)。
 
-## 所需 env:VAR
+## 所需环境变量(`cospi env set <插件名>:<KEY>`)
 
-- `env:GIT_PLATFORM_TOKEN` —— 发 issue 评论的凭据(出站回写)。
-- `env:GIT_SYNC_WEBHOOK_SECRET` —— webhook 验签密钥(与平台上 webhook 配置里的一致)。
+- `GIT_PLATFORM_TOKEN` —— 发 issue 评论的凭据(出站回写,缺省不带鉴权头)。供给:`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>`。
+- `GIT_SYNC_WEBHOOK_SECRET` —— webhook 验签密钥(与平台上 webhook 配置里的一致)。供给:`cospi env set git-sync:GIT_SYNC_WEBHOOK_SECRET <值>`。
 
 ## 行为契约
 
@@ -53,8 +53,8 @@ provider、api_base、remote 三选一即可定位实例:显式 `provider` 优�
 - webhook 挂在宿主 bearer 闸后(仅内网/隧道注入 Authorization 后可达);直连公网平台请前置一个注入 Bearer 的小代理。
 - `bot_login` 是硬锚点(缺失拒绝装载)——防回声不是可选项;provider 无法识别也拒绝装载(绝不劫持到公网 API)。
 - 事件载荷入工单/入日志前、出站评论 body 一律 `api.redact` 过引擎凭据名单后再出门,明文密钥不二次外泄。
-- `token`/`webhook_secret` 只经 `env:` 引用,零明文凭据。
-- 未配 `webhook_secret` 跳过验签,只用于测试/内网;公网部署必配。
+- 凭据经 `api.env.get`(`cospi env set git-sync:GIT_PLATFORM_TOKEN`/`GIT_SYNC_WEBHOOK_SECRET`),config 不写凭据字段,零明文凭据。
+- 未供给 `GIT_SYNC_WEBHOOK_SECRET` 跳过验签,只用于测试/内网;公网部署必配。
 
 ## 完整可复制配置示例(三家平台,凭据零明文)
 
@@ -69,15 +69,15 @@ GitHub / GitHub Enterprise:
   "config": {
     "provider": "github",
     "api_base": "https://api.github.com",
-    "token": "env:GIT_PLATFORM_TOKEN",
     "bot_login": "my-cospi-bot",
-    "webhook_secret": "env:GIT_SYNC_WEBHOOK_SECRET",
     "dispatch_label": "cospi",
     "user": "github",
     "public": false
   }
 }
 ```
+
+凭据不进 config:`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>`、`cospi env set git-sync:GIT_SYNC_WEBHOOK_SECRET <值>`。
 
 GitHub Enterprise 自建实例(给全量 api_base):
 
@@ -90,12 +90,12 @@ GitHub Enterprise 自建实例(给全量 api_base):
   "config": {
     "provider": "github",
     "api_base": "https://gh.example.com/api/v3",
-    "token": "env:GIT_PLATFORM_TOKEN",
-    "bot_login": "my-cospi-bot",
-    "webhook_secret": "env:GIT_SYNC_WEBHOOK_SECRET"
+    "bot_login": "my-cospi-bot"
   }
 }
 ```
+
+凭据同上:`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>` / `GIT_SYNC_WEBHOOK_SECRET`。
 
 GitLab(含自建):
 
@@ -108,13 +108,13 @@ GitLab(含自建):
   "config": {
     "provider": "gitlab",
     "api_base": "https://gitlab.example.com/api/v4",
-    "token": "env:GIT_PLATFORM_TOKEN",
     "bot_login": "my-cospi-bot",
-    "webhook_secret": "env:GIT_SYNC_WEBHOOK_SECRET",
     "dispatch_label": "cospi"
   }
 }
 ```
+
+凭据同上:`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>` / `GIT_SYNC_WEBHOOK_SECRET`。
 
 Gitea / Forgejo(API v1):
 
@@ -127,18 +127,18 @@ Gitea / Forgejo(API v1):
   "config": {
     "provider": "gitea",
     "api_base": "https://gitea.example.com/api/v1",
-    "token": "env:GIT_PLATFORM_TOKEN",
     "bot_login": "my-cospi-bot",
-    "webhook_secret": "env:GIT_SYNC_WEBHOOK_SECRET",
     "dispatch_label": "cospi"
   }
 }
 ```
 
+凭据同上:`cospi env set git-sync:GIT_PLATFORM_TOKEN <值>` / `GIT_SYNC_WEBHOOK_SECRET`。
+
 ## 与 github-sync 的关系与行为差异
 
 - **不变量**:github-sync 行为零改动;git-sync 是其多平台推广(派单/归并/防回声/冲突裁决/幂等回写语义对齐)。
-- 一个 git-sync 实例对接一个平台实例(webhook 验签与评论 API 按该实例的平台机制走);多平台并用就登记多条,各自 env: 凭据。
+- 一个 git-sync 实例对接一个平台实例(webhook 验签与评论 API 按该实例的平台机制走);多平台并用就登记多条,各自 `cospi env set` 供给凭据。
 - GitLab 加标签/改标签统一走 `update` 动作(带派单标即派单);重复 update 由归并去重吸收,不重复建票。
 - 请求体按宿主 http 面的 async-iterable 契约读取;出站评论 body、入票/入日志载荷增加 `api.redact` 出口脱敏(市场通用规则)。
 - `fetch` 注入面为市场侧测试缝(缺省 `globalThis.fetch`);`api_base`/`remote` 识别策略与 git-mr 同款。

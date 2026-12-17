@@ -9,11 +9,17 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "X_BEARER_TOKEN", scope: "private", required: true, secret: true, desc: "OAuth2 user context Bearer 令牌(dm.read/dm.write)" },
+    { name: "X_WEBHOOK_AUTH_TOKEN", scope: "private", required: true, secret: true, desc: "Account Activity webhook 验签令牌" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface XConfig {
-  /** OAuth2 user context Bearer token(登记写 "env:X_BEARER_TOKEN",需 dm.read/dm.write)。 */
-  bearer_token: string;
-  /** Account Activity webhook 验签密钥(登记写 "env:X_WEBHOOK_AUTH_TOKEN")。 */
-  webhook_auth_token: string;
   /** X API v2 根;缺省 https://api.x.com/2。 */
   api_base?: string;
   /** 本机账号 id;自己发出的 DM 事件忽略不 ingest。 */
@@ -22,8 +28,6 @@ interface XConfig {
   allow_users?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -51,9 +55,10 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/x.ts", "name": "x", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Account Activity webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "bearer_token": "env:X_BEARER_TOKEN", "webhook_auth_token": "env:X_WEBHOOK_AUTH_TOKEN",
- *                 "account_id": "90001", "allow_users": ["1001"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *     "config": { "account_id": "90001", "allow_users": ["1001"],
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set x:X_BEARER_TOKEN <值>
+ *   (webhook 验签再 set x:X_WEBHOOK_AUTH_TOKEN;daemon 受信面再 set x:COSPI_TOKEN,不配读 <stateDir>/daemon.secret);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - CRC 挑战(GET):响应 {response_token: `sha256=` + base64(hmac_sha256(webhook_auth_token, crc_token))},
@@ -76,9 +81,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * CRC 挑战与验签密钥均来自开发者门户的 webhook 配置。
  */
 export default function setup(api: PluginApi, config: XConfig): void {
-  if (!config?.bearer_token || !config?.webhook_auth_token) {
-    throw new Error("x: bearer_token/webhook_auth_token 必填");
-  }
+  const bearerToken = api.env.require("X_BEARER_TOKEN"); // 私键 x:X_BEARER_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
+  const webhookAuthToken = api.env.require("X_WEBHOOK_AUTH_TOKEN"); // 私键 x:X_WEBHOOK_AUTH_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const apiBase = (config.api_base ?? "https://api.x.com/2").replace(/\/+$/, "");
 
@@ -96,8 +100,8 @@ export default function setup(api: PluginApi, config: XConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -165,7 +169,7 @@ export default function setup(api: PluginApi, config: XConfig): void {
 
   /** Account Activity 验签:`sha256=` + hex(hmac_sha256(webhook_auth_token, rawBody)),恒时比较。 */
   function sigOk(got: string, rawBody: string): boolean {
-    const want = `sha256=${createHmac("sha256", config.webhook_auth_token).update(rawBody, "utf8").digest("hex")}`;
+    const want = `sha256=${createHmac("sha256", webhookAuthToken).update(rawBody, "utf8").digest("hex")}`;
     const a = Buffer.from(got, "utf8");
     const b = Buffer.from(want, "utf8");
     return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
@@ -178,7 +182,7 @@ export default function setup(api: PluginApi, config: XConfig): void {
     if (!id) throw new Error(`x: bad target "${target}" (want dm:<user_id>)`);
     const r = await doFetch(`${apiBase}/dm_conversations/with/${id}/messages`, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.bearer_token}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${bearerToken}`, "content-type": "application/json" },
       body: JSON.stringify({ text: api.redact(text).text }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -213,7 +217,7 @@ export default function setup(api: PluginApi, config: XConfig): void {
     path: "webhook",
     handler: async (_req, res, url) => {
       const crc = url.searchParams.get("crc_token") ?? "";
-      const response_token = `sha256=${createHmac("sha256", config.webhook_auth_token).update(crc, "utf8").digest("base64")}`;
+      const response_token = `sha256=${createHmac("sha256", webhookAuthToken).update(crc, "utf8").digest("base64")}`;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ response_token }));
       return true;

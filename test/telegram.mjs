@@ -33,15 +33,15 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch(async (call) => {
   return res(200, { ok: true, result: {} });
 });
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  env: { TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET: "hook-sec", COSPI_TOKEN: "daemon-tok" },
+});
 setup(api, {
-  bot_token: BOT_TOKEN,
   mode: "webhook",
-  webhook_secret: "hook-sec",
   bot_username: "MyCospiBot",
   allow_users: ["200"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   fetch: fakeFetch,
 });
 
@@ -68,8 +68,8 @@ async function fire(update, secret) {
 }
 {
   // 未配 webhook_secret 一律 401(不裸奔)
-  const bare = makeApi({ secrets: [] });
-  setup(bare.api, { bot_token: BOT_TOKEN, mode: "webhook", fetch: fakeFetch });
+  const bare = makeApi({ secrets: [], env: { TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET: undefined, COSPI_TOKEN: undefined } });
+  setup(bare.api, { mode: "webhook", fetch: fakeFetch });
   const h = bare.calls.http.find((x) => x.path === "webhook");
   const { req, res: r, url, sent } = makeReqRes({ method: "POST", url: "/webhook", body: {}, headers: { "x-telegram-bot-api-secret-token": "anything" } });
   await h.handler(req, r, url);
@@ -216,12 +216,12 @@ state.identities = [{ provider: "telegram", external_id: "100", person_id: "p100
 
 // polling 模式:长轮询 + onStop 后循环退出
 {
-  const pollApi = makeApi({ secrets: [] });
+  const pollApi = makeApi({ secrets: [], env: { TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET: undefined, COSPI_TOKEN: undefined } });
   const { fetch: pf, calls: pcalls } = mockFetch(async (call) => {
     await delay(5);
     return res(200, { ok: true, result: [] });
   });
-  setup(pollApi.api, { bot_token: BOT_TOKEN, mode: "polling", fetch: pf });
+  setup(pollApi.api, { mode: "polling", fetch: pf });
   await delay(20);
   const ups = pcalls.filter((c) => c.url.includes("getUpdates"));
   ok(ups.length > 0 && ups[0].url.includes("timeout=50") && ups[0].url.includes("offset="), "polling 起 getUpdates 长轮询(timeout=50,offset 推进)");

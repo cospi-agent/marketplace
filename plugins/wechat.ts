@@ -9,15 +9,19 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "WECHAT_APP_ID", scope: "private", required: true, desc: "应用 ID(app_id,取 access token)" },
+    { name: "WECHAT_APP_SECRET", scope: "private", required: true, secret: true, desc: "应用 Secret(取 access token)" },
+    { name: "WECHAT_CALLBACK_TOKEN", scope: "private", required: true, secret: true, desc: "回调验签 token" },
+    { name: "WECHAT_AES_KEY", scope: "private", required: true, secret: true, desc: "回调消息体 AES 解密密钥(encoding_aes_key)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface WechatConfig {
-  /** 公众号 AppID(登记写 "env:WECHAT_APP_ID"),回调解密后校验明文尾部 appid。 */
-  app_id: string;
-  /** 公众号 AppSecret(登记写 "env:WECHAT_APP_SECRET"),取 access_token 用。 */
-  app_secret: string;
-  /** 回调 Token(登记写 "env:WECHAT_CALLBACK_TOKEN"),msg_signature 验签用。 */
-  token: string;
-  /** 回调 EncodingAESKey(登记写 "env:WECHAT_AES_KEY"),回调加解密用。 */
-  encoding_aes_key: string;
   /** 出站模式:custom(默认,客服消息接口)或 passive(回调请求内被动回复);api.channel send() 恒走 custom。 */
   reply_mode?: "custom" | "passive";
   /** 预授权外部账号(openid)白名单(绕过认领,直接放行)。 */
@@ -26,8 +30,6 @@ interface WechatConfig {
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   /** 微信 API 基址;缺省 https://api.weixin.qq.com(可指向回环 mock)。 */
   api_base?: string;
   fetch?: FetchLike;
@@ -48,18 +50,19 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/wechat.ts", "name": "wechat", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(回调 webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "app_id": "env:WECHAT_APP_ID", "app_secret": "env:WECHAT_APP_SECRET",
- *                 "token": "env:WECHAT_CALLBACK_TOKEN", "encoding_aes_key": "env:WECHAT_AES_KEY",
- *                 "reply_mode": "custom", "allow_users": ["openid-xxx"], "trigger_words": [],
+ *     "config": { "reply_mode": "custom", "allow_users": ["openid-xxx"], "trigger_words": [],
  *                 "api_base": "https://api.weixin.qq.com",
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set wechat:WECHAT_APP_ID <值> /
+ *   wechat:WECHAT_APP_SECRET <值> / wechat:WECHAT_CALLBACK_TOKEN <值> / wechat:WECHAT_AES_KEY <值>;
+ *   私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 回调验签(公众平台 msg_signature,SHA1):msg_signature=sha1([token,timestamp,nonce,encrypt]
  *   .sort().join("")),timingSafeEqual 恒时比较,失败一律 401,绝不 ingest。
  * - 回调解密(纯 node:crypto):EncodingAESKey 补 "=" base64 解码 32 字节为 key,AES-256-CBC,
  *   iv=key 前 16 字节,pkcs7 去填充(32 字节块补齐);明文=16B 随机 + 4B 网络序长度 + msg + appid
- *   (尾部),appid 必须等于 config.app_id,否则 401(防串租户)。GET callback=URL 验证:验签 +
+ *   (尾部),appid 必须等于应用 AppID(env 供给),否则 401(防串租户)。GET callback=URL 验证:验签 +
  *   解密 echostr,明文 msg 段原样 200 回显。
  * - 入站 MsgType=text:MsgId 去重(微信回调失败会重发,Map≤512 超出淘汰最早项)→ 触发词(可选)
  *   → 陌生人配对门控 → `dm:<openid>` ingest;MsgType 非 text/未知与非 subscribe/unsubscribe 事件
@@ -83,9 +86,10 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   缓存,零悬空句柄。
  */
 export default function setup(api: PluginApi, config: WechatConfig): void {
-  if (!config?.app_id || !config?.app_secret || !config?.token || !config?.encoding_aes_key) {
-    throw new Error("wechat: app_id/app_secret/token/encoding_aes_key 必填");
-  }
+  const appId = api.env.require("WECHAT_APP_ID"); // 私键 wechat:WECHAT_APP_ID(缺=装载闸先拦,require 兜底 fail-loud)
+  const appSecret = api.env.require("WECHAT_APP_SECRET");
+  const callbackToken = api.env.require("WECHAT_CALLBACK_TOKEN");
+  const encodingAesKey = api.env.require("WECHAT_AES_KEY");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const apiBase = (config.api_base ?? "https://api.weixin.qq.com").replace(/\/+$/, "");
   const replyMode = config.reply_mode ?? "custom";
@@ -105,8 +109,8 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -171,7 +175,7 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
 
   // —— 回调加解密(纯 node:crypto,零 SDK)——
   function aesKey(): Buffer {
-    const key = Buffer.from(`${config.encoding_aes_key}=`, "base64"); // 补 "=" 解码 32 字节
+    const key = Buffer.from(`${encodingAesKey}=`, "base64"); // 补 "=" 解码 32 字节
     if (key.length !== 32) throw new Error("wechat: encoding_aes_key base64 解码须为 32 字节");
     return key;
   }
@@ -194,7 +198,7 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
   function encryptMsg(msgXml: string): string {
     const key = aesKey();
     const msgBuf = Buffer.from(msgXml, "utf8");
-    const plain = Buffer.concat([randomBytes(16), Buffer.alloc(4), msgBuf, Buffer.from(config.app_id, "utf8")]);
+    const plain = Buffer.concat([randomBytes(16), Buffer.alloc(4), msgBuf, Buffer.from(appId, "utf8")]);
     plain.writeUInt32BE(msgBuf.length, 16);
     const pad = 32 - (plain.length % 32);
     const padded = Buffer.concat([plain, Buffer.alloc(pad, pad)]);
@@ -213,10 +217,10 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
     const ts = String(Math.floor(Date.now() / 1000));
     const nonce = randomBytes(8).toString("hex");
     const msg =
-      `<xml><ToUserName><![CDATA[${toUser}]]></ToUserName><FromUserName><![CDATA[${config.app_id}]]></FromUserName>` +
+      `<xml><ToUserName><![CDATA[${toUser}]]></ToUserName><FromUserName><![CDATA[${appId}]]></FromUserName>` +
       `<CreateTime>${ts}</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[${content}]]></Content></xml>`;
     const enc = encryptMsg(msg);
-    const sig = createHash("sha1").update([config.token, ts, nonce, enc].sort().join("")).digest("hex");
+    const sig = createHash("sha1").update([callbackToken, ts, nonce, enc].sort().join("")).digest("hex");
     return (
       `<xml><Encrypt><![CDATA[${enc}]]></Encrypt><MsgSignature><![CDATA[${sig}]]></MsgSignature>` +
       `<TimeStamp>${ts}</TimeStamp><Nonce><![CDATA[${nonce}]]></Nonce></xml>`
@@ -228,7 +232,7 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
   async function accessToken(): Promise<string> {
     if (token && Date.now() < token.until) return token.value;
     const r = await doFetch(
-      `${apiBase}/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(config.app_id)}&secret=${encodeURIComponent(config.app_secret)}`,
+      `${apiBase}/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(appSecret)}`,
       { signal: AbortSignal.timeout(10_000) },
     );
     const data = (await r.json()) as { access_token?: string; expires_in?: string | number; errcode?: number; errmsg?: string };
@@ -297,14 +301,14 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
       const nonce = q.get("nonce") ?? "";
       const echostr = q.get("echostr") ?? "";
       const sig = q.get("msg_signature") ?? "";
-      if (!checkSignature(sig, [config.token, ts, nonce, echostr])) {
+      if (!checkSignature(sig, [callbackToken, ts, nonce, echostr])) {
         res.writeHead(401, { "content-type": "text/plain" });
         res.end("");
         return true;
       }
       try {
         const { msg, appid } = decryptMsg(echostr);
-        if (appid !== config.app_id) {
+        if (appid !== appId) {
           res.writeHead(401, { "content-type": "text/plain" });
           res.end("");
           return true;
@@ -340,11 +344,11 @@ export default function setup(api: PluginApi, config: WechatConfig): void {
         res.end(body);
         return true;
       };
-      if (!encrypt || !checkSignature(sig, [config.token, ts, nonce, encrypt])) return reject();
+      if (!encrypt || !checkSignature(sig, [callbackToken, ts, nonce, encrypt])) return reject();
       let msgXml: string;
       try {
         const { msg, appid } = decryptMsg(encrypt);
-        if (appid !== config.app_id) return reject(); // appid 不符 → 401(防串租户)
+        if (appid !== appId) return reject(); // appid 不符 → 401(防串租户)
         msgXml = msg;
       } catch (e) {
         api.log(`wechat 回调解密失败: ${e instanceof Error ? e.message : e}`);

@@ -9,19 +9,23 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "SLACK_BOT_TOKEN", scope: "private", required: true, secret: true, desc: "Bot Token(Events 订阅与出站)" },
+    { name: "SLACK_SIGNING_SECRET", scope: "private", required: true, secret: true, desc: "请求签名密钥(signing_secret,验签)" },
+    { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
+  ],
+};
+
 interface SlackConfig {
-  /** Slack Bot Token(登记写 "env:SLACK_BOT_TOKEN")。 */
-  bot_token: string;
-  /** 签名密钥(登记写 "env:SLACK_SIGNING_SECRET"),Events API 请求验签用。 */
-  signing_secret: string;
   /** 预授权外部账号 id 白名单(绕过认领,直接放行私聊)。 */
   allow_users?: string[];
   /** 群聊触发词(命中才 ingest,剥词后入库);默认 ["/cospi"]。 */
   trigger_words?: string[];
   /** cospi daemon 地址(认领面);缺省读 <stateDir>/gw.json 的 port。 */
   daemon_url?: string;
-  /** daemon 受信面凭据;缺省 COSPI_TOKEN 环境变量或 <stateDir>/daemon.secret。 */
-  daemon_token?: string;
   fetch?: FetchLike;
 }
 
@@ -47,9 +51,10 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  *   { "module": "<stateDir>/plugins/slack.ts", "name": "slack", "enabled": true,
  *     "permissions": ["channel", "http"],
  *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Events API webhook 短请求入站);市场清单 transport=webhook
- *     "config": { "bot_token": "env:SLACK_BOT_TOKEN", "signing_secret": "env:SLACK_SIGNING_SECRET",
- *                 "allow_users": ["U123"], "trigger_words": ["/cospi"],
- *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }
+ *     "config": { "allow_users": ["U123"], "trigger_words": ["/cospi"],
+ *                 "daemon_url": "http://127.0.0.1:3000" } }
+ *   凭据不进 config(issue#22 终态):cospi env set slack:SLACK_BOT_TOKEN <值>
+ *   (验签再 set slack:SLACK_SIGNING_SECRET);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 验签:X-Slack-Signature 必须等于 v0=hex(hmac_sha256(signing_secret, `v0:${X-Slack-Request-Timestamp}:${rawBody}`)),
@@ -68,7 +73,8 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * - 绑定缓存 Map ≤512(超出淘汰最早项);onStop 清缓存并停后续入站,零悬空句柄。
  */
 export default function setup(api: PluginApi, config: SlackConfig): void {
-  if (!config?.bot_token || !config?.signing_secret) throw new Error("slack: bot_token/signing_secret 必填");
+  const botToken = api.env.require("SLACK_BOT_TOKEN"); // 私键 slack:SLACK_BOT_TOKEN(缺=装载闸先拦,require 兜底 fail-loud)
+  const signingSecret = api.env.require("SLACK_SIGNING_SECRET");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const triggerWords = config.trigger_words ?? ["/cospi"];
 
@@ -86,8 +92,8 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
     return `http://127.0.0.1:${port}`;
   }
   function daemonToken(): string {
-    if (config.daemon_token) return config.daemon_token;
-    if (process.env.COSPI_TOKEN) return process.env.COSPI_TOKEN;
+    const fromEnv = api.env.get("COSPI_TOKEN"); // shared 键(显式声明才可读);缺省走同机 daemon.secret
+    if (fromEnv) return fromEnv;
     try {
       return readFileSync(join(api.stateDir, "daemon.secret"), "utf8").trim();
     } catch {
@@ -160,7 +166,7 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
     if (!id) throw new Error(`slack: bad target "${target}" (want dm:<channel>|group:<channel>)`);
     const r = await doFetch("https://slack.com/api/chat.postMessage", {
       method: "POST",
-      headers: { authorization: `Bearer ${config.bot_token}`, "content-type": "application/json; charset=utf-8" },
+      headers: { authorization: `Bearer ${botToken}`, "content-type": "application/json; charset=utf-8" },
       body: JSON.stringify({ channel: id, text: api.redact(text).text }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -237,7 +243,7 @@ export default function setup(api: PluginApi, config: SlackConfig): void {
       const rawBody = await readBody(rawReq);
       const ts = header(rawReq, "x-slack-request-timestamp");
       const sig = header(rawReq, "x-slack-signature");
-      const computed = Buffer.from(`v0=${createHmac("sha256", config.signing_secret).update(`v0:${ts}:${rawBody}`).digest("hex")}`, "utf8");
+      const computed = Buffer.from(`v0=${createHmac("sha256", signingSecret).update(`v0:${ts}:${rawBody}`).digest("hex")}`, "utf8");
       const got = Buffer.from(sig, "utf8");
       const tsNum = Number(ts);
       const fresh = Number.isFinite(tsNum) && Math.abs(Math.floor(Date.now() / 1000) - tsNum) <= 300;

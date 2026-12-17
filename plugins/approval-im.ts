@@ -12,11 +12,11 @@ import type { PluginApi } from "@cospi/plugin";
  *   { "module": "<stateDir>/plugins/approval-im.ts", "name": "approval-im", "enabled": true,
  *     "permissions": ["effect", "http", "events", "trigger"],
  *     "config": {
- *       "webhook_secret": "env:APPROVAL_WEBHOOK_SECRET",
  *       "approvers": ["alice", "bob"],
- *       "timeout_s": 3600,
- *       "target_channel": "env:APPROVAL_CARD_WEBHOOK"
+ *       "timeout_s": 3600
  *     } }
+ *   凭据不进 config(issue#22 终态):cospi env set approval-im:APPROVAL_WEBHOOK_SECRET <值>
+ *   (外发卡片再 set approval-im:APPROVAL_CARD_WEBHOOK);私键 `<插件名>:<KEY>`,api.env 读取。
  *
  * 关键设计与不变量:
  * - 能力面对账:effect=消费全局效果 create_approval(core engine.approvalCreate 产出,全局字不加
@@ -44,15 +44,20 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
+ *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
+export const manifest = {
+  env: [
+    { name: "APPROVAL_WEBHOOK_SECRET", scope: "private", required: true, secret: true, desc: "出站/入站共用 HMAC 签名密钥(webhook_secret)" },
+    { name: "APPROVAL_CARD_WEBHOOK", scope: "private", required: false, secret: true, desc: "出站审批卡片的投递 Webhook 地址(不配只登记不外发)" },
+  ],
+};
+
 interface ApprovalImConfig {
-  /** HMAC 签名密钥(文档示例 "env:APPROVAL_WEBHOOK_SECRET"),代码零明文。 */
-  webhook_secret: string;
   /** 允许做决议的审批人白名单;空/缺省=不设限。 */
   approvers?: string[];
   /** 审批窗口(秒):登记超时的 ref 视为过期,detail 回 404;缺省 3600。 */
   timeout_s?: number;
-  /** 出站审批卡片的 Webhook URL(文档示例 "env:APPROVAL_CARD_WEBHOOK");缺省只登记不外发。 */
-  target_channel?: string;
   /** 注入的网络面;缺省 globalThis.fetch。 */
   fetch?: FetchLike;
 }
@@ -77,11 +82,11 @@ interface ApprovalState {
 const MAX_ENTRIES = 512; // 无界表上限:超出淘汰最早项
 
 export default function setup(api: PluginApi, config: ApprovalImConfig): void {
-  if (!config?.webhook_secret) throw new Error("approval-im: webhook_secret 必填(出站/入站共用 HMAC 密钥)");
+  const webhookSecret = api.env.require("APPROVAL_WEBHOOK_SECRET"); // 私键 approval-im:APPROVAL_WEBHOOK_SECRET(缺=装载闸先拦,require 兜底 fail-loud)
+  const targetChannel = api.env.get("APPROVAL_CARD_WEBHOOK");
   const doFetch: FetchLike = config.fetch ?? ((u, i) => fetch(u, i));
   const approvers = config.approvers ?? [];
   const timeoutMs = (config.timeout_s ?? 3600) * 1000;
-  const targetChannel = config.target_channel;
   const stateFile = join(api.stateDir, "approval-im.json");
   const shutdown = new AbortController(); // 停机时中止在途出站
   api.onStop(() => shutdown.abort());
@@ -168,7 +173,7 @@ export default function setup(api: PluginApi, config: ApprovalImConfig): void {
       headers: {
         "content-type": "application/json",
         "X-Cospi-Timestamp": String(ts),
-        "X-Cospi-Signature": sign(config.webhook_secret, ts, body),
+        "X-Cospi-Signature": sign(webhookSecret, ts, body),
       },
       body,
       signal: AbortSignal.any([AbortSignal.timeout(10_000), shutdown.signal]),
@@ -211,7 +216,7 @@ export default function setup(api: PluginApi, config: ApprovalImConfig): void {
       const sig = typeof body.sig === "string" ? body.sig : "";
       // 签名材料:rawBody 把 sig 字段值置空(顶层 sig 键唯一)
       const signingBody = raw.replace(/("sig"\s*:\s*")[^"]*(")/, "$1$2");
-      if (!signatureOk(config.webhook_secret, sig, ts, signingBody)) return sendJson(res, 401, { error: "bad signature" });
+      if (!signatureOk(webhookSecret, sig, ts, signingBody)) return sendJson(res, 401, { error: "bad signature" });
       if (Math.abs(Date.now() / 1000 - ts) > 300) return sendJson(res, 401, { error: "stale timestamp" });
 
       const ref = typeof body.ref === "string" ? body.ref : "";

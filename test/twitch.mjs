@@ -49,15 +49,13 @@ const ws_factory = (url) => {
   return ws;
 };
 
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({ secrets: [SECRET], env: { TWITCH_OAUTH: OAUTH, COSPI_TOKEN: "daemon-tok" } });
 setup(api, {
   channels: ["MyChan"],
   nick: "cospi_bot",
-  oauth_token: OAUTH,
   allow_users: ["u-allow"],
   trigger_words: ["!cospi"],
   daemon_url: "http://127.0.0.1:3999",
-  daemon_token: "daemon-tok",
   ws_factory,
   fetch: fakeFetch,
 });
@@ -72,7 +70,7 @@ ok(
 
 // 匿名连接:无 PASS,NICK justinfan12345;匿名发消息抛明确错误
 {
-  const anon = makeApi({ secrets: [] });
+  const anon = makeApi({ secrets: [], env: { TWITCH_OAUTH: undefined, COSPI_TOKEN: undefined } });
   setup(anon.api, { channels: ["a", "b"], ws_factory, fetch: fakeFetch });
   const s = sockets.at(-1);
   ok(
@@ -85,7 +83,7 @@ ok(
   } catch (e) {
     errMsg = String(e?.message ?? e);
   }
-  ok(/oauth_token/.test(errMsg), "匿名(无 oauth_token)发消息抛明确错误");
+  ok(/TWITCH_OAUTH/.test(errMsg), "匿名(未配 TWITCH_OAUTH)发消息抛明确错误");
   for (const fn of anon.calls.stops) await fn();
 }
 

@@ -50,8 +50,30 @@ function envConsumers(text) {
   return { refs, procs };
 }
 
+/** issue#22:源码 `export const manifest = { env: [...] }` 抽取——手装 parseHostDecl 同款正则
+ *  (单一真源 cospi 仓 packages/plugin/src/manager.ts parseEnvDecl)。 */
+function sourceEnvDecls(text) {
+  const block = /\benv\s*:\s*\[([\s\S]*?)\]/.exec(text)?.[1];
+  if (!block) return [];
+  const out = [];
+  for (const chunk of block.match(/\{[^}]*\}/g) ?? []) {
+    const name = /\bname\s*:\s*["']([^"']+)["']/.exec(chunk)?.[1];
+    if (!name) continue;
+    out.push({
+      name,
+      scope: /\bscope\s*:\s*["']?(private|shared)["']?/.exec(chunk)?.[1] ?? "private",
+      required: /\brequired\s*:\s*(true|false)/.exec(chunk)?.[1] === "true",
+      secret: /\bsecret\s*:\s*(true|false)/.exec(chunk)?.[1] === "true",
+      desc: /\bdesc\s*:\s*["']([^"']*)["']/.exec(chunk)?.[1] ?? "",
+    });
+  }
+  return out;
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+/** issue#22 声明归一(name|scope|required|secret|desc),双源对账比对键。 */
+const envNorm = (d) => `${d?.name}|${d?.scope ?? "private"}|${d?.required === true}|${d?.secret === true}|${d?.desc ?? ""}`;
 
 if (shaIdx >= 0) {
   const file = args[shaIdx + 1];
@@ -125,6 +147,21 @@ ok(typeof index.name === "string" && index.name.length > 0, `市场名: ${index.
 ok(typeof index.manifest_version === "number" && index.manifest_version >= 1, `清单格式版本 manifest_version: ${index.manifest_version ?? "(缺)"}`);
 const plugins = Array.isArray(index.plugins) ? index.plugins : [];
 ok(plugins.length > 0, `插件数: ${plugins.length}`);
+
+/** issue#22:同文件多登记档(agent-mesh hub/node)的条目声明并集——源码 manifest 与之对齐(单档=相等)。 */
+const fileEnvUnion = new Map();
+const fileEnvNames = new Map();
+for (const p of plugins) {
+  if (typeof p.file !== "string" || p.entry || p.builtin) continue;
+  const set = fileEnvUnion.get(p.file) ?? new Set();
+  const names = fileEnvNames.get(p.file) ?? new Set();
+  for (const d of Array.isArray(p.env) ? p.env : []) {
+    set.add(envNorm(d));
+    if (typeof d?.name === "string") names.add(d.name);
+  }
+  fileEnvUnion.set(p.file, set);
+  fileEnvNames.set(p.file, names);
+}
 
 const names = new Set();
 for (const p of plugins) {
@@ -251,9 +288,16 @@ for (const p of plugins) {
       ok(consumed.has(n), `${tag}: env "${n}" 在代码/README 有实际消费点(env:NAME 引用或 process.env/api.env,防声明撒谎)`);
     }
     for (const n of procs) {
-      if (ENV_INFRA_NAMES.has(n) || ENV_PLACEHOLDERS.has(n) || declared.has(n)) continue;
+      if (ENV_INFRA_NAMES.has(n) || ENV_PLACEHOLDERS.has(n)) continue;
+      if (declared.has(n) || fileEnvNames.get(p.file)?.has(n)) continue; // 同文件多登记档按并集口径
       ok(false, `${tag}: ${n} 有代码级消费却未声明(补 manifest env 节;宿主自带变量入 ENV_INFRA_NAMES 白名单)`, true);
     }
+    // issue#22 手装/市场同口径:源码 manifest 声明与条目 env 逐键对齐,防双源漂移(声明撒谎的另一半)。
+    // 同文件多登记档(agent-mesh hub/node)= 条目声明取并集与源码对齐;单登记档=逐键相等。
+    const fromSrc = new Set(sourceEnvDecls(texts[0]).map(envNorm));
+    const fromEntry = new Set((Array.isArray(decls) ? decls : []).map(envNorm));
+    for (const x of fromEntry) ok(fromSrc.has(x), `${tag}: 条目 env 须与源码 manifest 声明一致(双源防漂移):${x}`);
+    for (const x of fromSrc) ok(fileEnvUnion.get(p.file)?.has(x), `${tag}: 源码 manifest 声明须被该文件条目 env 覆盖(手装/市场同口径):${x}`);
   }
 }
 

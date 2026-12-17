@@ -54,10 +54,12 @@ const { fetch: fakeFetch, calls: fcalls } = mockFetch((call) => {
   return res(200, { code: 0, msg: "ok", data: {} });
 });
 const { factory: fakeWs, socks } = makeFakeWs();
-const { api, calls } = makeApi({ secrets: [SECRET] });
+const { api, calls } = makeApi({
+  secrets: [SECRET],
+  // env map 键=manifest 同名集合(issue#22):值 undefined=已声明未供给;键缺席=未声明会抛
+  env: { FEISHU_APP_ID: "aid", FEISHU_APP_SECRET: "asec", BRIDGE_AUTH: undefined },
+});
 setup(api, {
-  app_id: "aid",
-  app_secret: "asec",
   users: { ou1: "alice" },
   default_user: "dflt",
   fetch: fakeFetch,
@@ -187,8 +189,8 @@ await send("oc1", `回复 ${SECRET}`);
     return res(200, { code: 0, msg: "ok" });
   });
   const { factory: fw2, socks: s2 } = makeFakeWs();
-  const { api: a2, calls: c2 } = makeApi();
-  setup(a2, { app_id: "aid", app_secret: "asec", fetch: f2, ws_factory: fw2 });
+  const { api: a2, calls: c2 } = makeApi({ env: { FEISHU_APP_ID: "aid", FEISHU_APP_SECRET: "asec", BRIDGE_AUTH: undefined } });
+  setup(a2, { fetch: f2, ws_factory: fw2 });
   await flush();
   s2[0].onmessage({ data: encodeFrame(makeEventFrame(0, 1, "evt9", goodEnvelope)) });
   await flush();
