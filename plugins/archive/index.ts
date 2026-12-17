@@ -110,7 +110,7 @@ function groupByDay(rows: { ts: string }[][]): Map<string, string[]> {
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/archive.ts", "name": "archive", "enabled": true,
  *     "permissions": ["cron"],
- *     "requires_host": ["local-process"], "min_core": "0.3.0",  // git 审计导出(过渡期;provider 全量脱 git 后清零、转 edge-ok);市场清单无 transport(非渠道)
+ *     "requires_host": ["local-process"], "min_core_version": "0.3.0",  // git 审计导出(过渡期;provider 全量脱 git 后清零、转 edge-ok);市场清单无 transport(非渠道)
  *     "config": { "interval_s": 900, "remote_url": "env:ARCHIVE_REMOTE_URL", "sessions": true } }
  */
 export default function setup(api: PluginApi, config: ArchiveConfig): void {

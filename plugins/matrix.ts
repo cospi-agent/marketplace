@@ -55,7 +55,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/matrix.ts", "name": "matrix", "enabled": true,
  *     "permissions": ["channel"],
- *     "requires_host": ["long-connection", "local-process"], "min_core": "0.3.0",  // /sync 挂起长轮询需常驻宿主 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
+ *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // /sync 挂起长轮询需常驻宿主 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
  *     "config": { "homeserver": "https://matrix.example.com",
  *                 "access_token": "env:MATRIX_ACCESS_TOKEN",
  *                 "user_id": "@cospi:example.com",

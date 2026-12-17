@@ -16,7 +16,7 @@
 - 每次新增或修改插件必须同步更新 `marketplace.json` 的 `sha256`、`version`、`permissions`、`category`（`channels | automation | devtools | knowledge | runners | productivity`）与 `verified`（`live | loopback | mock`）。
 - 同步更新 `README.md`（`## Catalog`）与 `README.zh-CN.md`（`## 收录插件`）目录表；`validate.mjs` 会做条目数、名称、`category`、`verified` 四项硬对账。
 - `permissions` 必须最小化声明，装载期由主仓 `PluginHost` 硬闸执法；未声明能力调用即抛错。
-- 宿主能力声明（cospi#75）：每个条目必填 `requires_host`（封闭词表 `long-connection`/`local-process`/`stdio`，`[]`=edge-ok）与 `min_core`（core 最小版本 `x.y.z`，按 `api.*` 引入版填）；渠道条目另带 `transport`（`webhook`/`long-connection`，`long-connection` ⇔ `requires_host` 含 `long-connection`）。装载闸 `hostGateReason` 不满足=显式跳过+告警（跳过≠失败，绝不静默降级）；语义与分类判据见 [CONTRIBUTING.md](./CONTRIBUTING.md)「宿主能力声明」。`node-sync`/`archive` 为过渡期 `["local-process"]`（git 子进程），声明面转版本对象 provider 后清零转 edge-ok。
+- 宿主能力声明（cospi#75）：每个条目必填 `requires_host`（封闭词表 `long-connection`/`local-process`/`stdio`，`[]`=edge-ok）与 `min_core_version`（core 最小版本 `x.y.z`，按 `api.*` 引入版填）；渠道条目另带 `transport`（`webhook`/`long-connection`，`long-connection` ⇔ `requires_host` 含 `long-connection`）。装载闸 `hostGateReason` 不满足=显式跳过+告警（跳过≠失败，绝不静默降级）；语义与分类判据见 [CONTRIBUTING.md](./CONTRIBUTING.md)「宿主能力声明」。`node-sync`/`archive` 为过渡期 `["local-process"]`（git 子进程），声明面转版本对象 provider 后清零转 edge-ok。
 - L2 Runner 插件通过 `capabilities`（`ephemeral` / `deployed`）声明能力档位，遵循主仓平台中立 Runner 协议。
 
 ## 3. 提交前必跑验收

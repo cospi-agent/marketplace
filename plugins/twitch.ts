@@ -54,7 +54,7 @@ interface IrcMessage {
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/twitch.ts", "name": "twitch", "enabled": true,
  *     "permissions": ["channel"],
- *     "requires_host": ["long-connection", "local-process"], "min_core": "0.3.0",  // IRC-over-WSS 长连接 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
+ *     "requires_host": ["long-connection", "local-process"], "min_core_version": "0.3.0",  // IRC-over-WSS 长连接 + 常驻桥接进程(cospi#75 §2);市场清单 transport=long-connection
  *     "config": { "channels": ["mychan"], "nick": "cospi_bot", "oauth_token": "env:TWITCH_OAUTH",
  *                 "allow_users": ["someuser"], "trigger_words": ["!cospi"],
  *                 "daemon_url": "http://127.0.0.1:3000", "daemon_token": "env:COSPI_TOKEN" } }

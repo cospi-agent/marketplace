@@ -23,9 +23,9 @@
 - [ ] `sync` / `pi_extension` 属不进默认组的显式声明项;捆绑 `pi_extensions` 时必声明 `pi_extension`
 - [ ] 同文件多登记档(agent-mesh hub/node 形态)各自声明各自子集
 - [ ] 权限变化与 README「能力与权限」表一致(逐项有理由)
-- [ ] `requires_host`/`min_core` 声明与实现一致:起子进程(git/osascript/信号 CLI/本机 runner)= `local-process`;常驻连接/流入站(平台 WS 网关、挂起长轮询、常驻 stdio 流)= `long-connection`;经本地进程 stdio 流 = `stdio`;纯 HTTP 短请求 = `[]`(edge-ok),不过度声明也不漏声明
+- [ ] `requires_host`/`min_core_version` 声明与实现一致:起子进程(git/osascript/信号 CLI/本机 runner)= `local-process`;常驻连接/流入站(平台 WS 网关、挂起长轮询、常驻 stdio 流)= `long-connection`;经本地进程 stdio 流 = `stdio`;纯 HTTP 短请求 = `[]`(edge-ok),不过度声明也不漏声明
 - [ ] 渠道 `transport` 派生正确(`webhook`/`long-connection`),且 `transport=long-connection` ⇔ `requires_host` 含 `long-connection`;长连接渠道按 cospi#75 §2 桥接口径写明(不禁用)
-- [ ] `min_core` 按 `api.*` 引入版填(数字 `x.y.z`),与登记示例一致
+- [ ] `min_core_version` 按 `api.*` 引入版填(数字 `x.y.z`),与登记示例一致
 
 ## 3. 测试覆盖(零网络)
 
@@ -48,7 +48,7 @@
 - [ ] `version` 合法 semver;更新类 PR 版本已递增
 - [ ] `category` 合法枚举(`channels`/`automation`/`devtools`/`knowledge`/`runners`/`productivity`),`capabilities`(runner 类)合法
 - [ ] `file`/`entry` 恰好一个;`file` 路径与实际形态一致(目录式 = `plugins/<name>/index.ts`)
-- [ ] `requires_host`/`min_core`(渠道另加 `transport`)齐且词表合法;登记示例(README/源码头注释)与 `marketplace.json` 条目一致
+- [ ] `requires_host`/`min_core_version`(渠道另加 `transport`)齐且词表合法;登记示例(README/源码头注释)与 `marketplace.json` 条目一致
 - [ ] `sha256` 与文件实测一致(`node tools/validate.mjs --sha <file>` 复核);更新类 PR 已同步
 - [ ] README.md 与 README.zh-CN.md 目录表同步(名称/权限/验证等级/描述),与 `marketplace.json` 条目集合对账
 

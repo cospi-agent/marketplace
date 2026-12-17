@@ -67,7 +67,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/whatsapp.ts", "name": "whatsapp", "enabled": true,
  *     "permissions": ["channel", "http"],
- *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Cloud API webhook 短请求入站);市场清单 transport=webhook
+ *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Cloud API webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "phone_number_id": "1234567890", "token": "env:WHATSAPP_TOKEN",
  *                 "verify_token": "env:WHATSAPP_VERIFY_TOKEN", "app_secret": "env:WHATSAPP_APP_SECRET",
  *                 "allow_users": ["8613800000000"], "trigger_words": ["/cospi"],

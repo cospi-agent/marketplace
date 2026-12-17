@@ -49,7 +49,7 @@ plugins.json 条目(config 全量,凭据零明文):
   "enabled": true,
   "permissions": ["cron"],
   "requires_host": ["local-process"],
-  "min_core": "0.3.0",
+  "min_core_version": "0.3.0",
   "config": {
     "interval_s": 900,
     "remote_url": "env:ARCHIVE_REMOTE_URL",
@@ -67,7 +67,7 @@ plugins.json 条目(config 全量,凭据零明文):
   "enabled": true,
   "permissions": ["cron"],
   "requires_host": ["local-process"],
-  "min_core": "0.3.0",
+  "min_core_version": "0.3.0",
   "config": { "interval_s": 900, "sessions": true }
 }
 ```

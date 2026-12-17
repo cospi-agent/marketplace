@@ -20,7 +20,7 @@ import type { PluginApi } from "@cospi/plugin";
  * 登记(市场安装器会自动写进 <stateDir>/plugins.json;手装照抄):
  *   { "module": "<stateDir>/plugins/node-sync.ts", "name": "node-sync", "enabled": true,
  *     "permissions": ["cron", "sync", "submit", "events", "knowledge"],
- *     "requires_host": ["local-process"], "min_core": "0.3.0",  // git 子进程(过渡期;声明面全量转版本对象 provider 后清零、转 edge-ok);市场清单无 transport(非渠道)
+ *     "requires_host": ["local-process"], "min_core_version": "0.3.0",  // git 子进程(过渡期;声明面全量转版本对象 provider 后清零、转 edge-ok);市场清单无 transport(非渠道)
  *     "config": { "mode": "personal", "remote": "git@example.com:me/devices.git",
  *                 "main_branch": "main", "interval_s": 300, "sync_facts": true,
  *                 "overlay_paths": ["skills/", "workflows/"], "alias": "worker", "token": "env:GIT_TOKEN" } }

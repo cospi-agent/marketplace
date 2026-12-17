@@ -12,7 +12,7 @@
       "verified": "loopback",
       "permissions": ["submit", "cron"],
       "requires_host": ["local-process"],
-      "min_core": "0.2.0",
+      "min_core_version": "0.2.0",
       "file": "plugins/deepwiki.ts",
       "sha256": "c6690ce03c8eb1e9c5fb788199630ffd129c3b0eb4c86d50935f392ef0a28f46"
     },
@@ -25,7 +25,7 @@
       "verified": "mock",
       "permissions": ["cron"],
       "requires_host": [],
-      "min_core": "0.2.0",
+      "min_core_version": "0.2.0",
       "file": "plugins/greeter.ts",
       "sha256": "76690c412ff51d9402018aae229ebbe0c34db269603fb49a245edff8ac4256c8"
     },
@@ -38,7 +38,7 @@
       "verified": "mock",
       "permissions": ["cron", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/self-review.ts",
       "sha256": "276474929634d8df2b303e6c5c355dd1a1bb6dfe372a05c8aa354908b1c42c1f"
     },
@@ -51,7 +51,7 @@
       "verified": "mock",
       "permissions": ["events", "cron", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/skill-distill.ts",
       "sha256": "bb47e8e4386f7c9770d8632582618af1c833dff36df0ba8c6e1215db55cc984c"
     },
@@ -64,7 +64,7 @@
       "verified": "mock",
       "permissions": ["cron", "knowledge"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/local-notes-sync.ts",
       "sha256": "f5e4a542bb5779ef339f365432307d3ed323502ab4fe21c32581cceab60cddcb"
     },
@@ -77,7 +77,7 @@
       "verified": "mock",
       "permissions": ["effect", "http", "events", "trigger"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/approval-im.ts",
       "sha256": "8b23d7c18c9fbd919ad0fdd1af62273dc238292a15933c9dfec86f63666c1c1f"
     },
@@ -90,7 +90,7 @@
       "verified": "mock",
       "permissions": ["events", "effect"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/ops-alert.ts",
       "sha256": "97f017c754f80705a9233c1199b2afd6d8a76bcb5412f39a0bea3f5e249d4d3d"
     },
@@ -103,10 +103,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/custom-channel-bridge.ts",
-      "sha256": "da8489dcbce29cbe1f0891e2622b350089bd8923037586be4f246c8620f6bd72"
+      "sha256": "4513b831ca8b0b6fa4bda7b6e6657082d086fbd268cda7dea08efe90673c67bd"
     },
     {
       "name": "telegram",
@@ -117,10 +117,10 @@
       "verified": "loopback",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/telegram.ts",
-      "sha256": "e62df434f9802aefd188ebe21f4f148b94eda9c3432d82f4231ec9447b3aa2d2"
+      "sha256": "26b6330dcc7d90c8693047b7386aec61da5df5444064458598e07701ab57427e"
     },
     {
       "name": "discord",
@@ -131,10 +131,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": ["long-connection", "local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/discord.ts",
-      "sha256": "2ab0af77cc88f805c5e848d866e45d4ab376caddb9a2b664cd9ddcf299e4759d"
+      "sha256": "78a72d43c04d9395eefd2005e8ec9162ceebc96c9087df5dde1f8b1aca33213c"
     },
     {
       "name": "slack",
@@ -145,10 +145,10 @@
       "verified": "loopback",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/slack.ts",
-      "sha256": "9225b614de8acb39041569209104e71da68340a9e168450ef7fa72c0c98e8307"
+      "sha256": "0025514275c262df5f6b559d23ba40b5445038b33535e3d8d39f97174d6bc5c7"
     },
     {
       "name": "wecom",
@@ -159,10 +159,10 @@
       "verified": "loopback",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/wecom.ts",
-      "sha256": "6bae76fe1655d81edc541e73444151168c1ff3083f5d4366b67d2689514d10f5"
+      "sha256": "73fb55a094fc49952d31cafc65ac099eb483e5c98eb99d56a4133ec9a3b173bd"
     },
     {
       "name": "matrix",
@@ -173,10 +173,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["long-connection", "local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/matrix.ts",
-      "sha256": "3ffa46660b1105a507a547810f32cf775cd86502af855f20edec2394242cbfcd"
+      "sha256": "8243a7243a7a8ca221279f41e65e6d1d2552a1a96540952f3514a75a8000cb5d"
     },
     {
       "name": "signal",
@@ -187,10 +187,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["long-connection", "local-process", "stdio"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/signal.ts",
-      "sha256": "ab0adee4aa1c6c375f85b312fea144e711fbc3dfe688fca4ae4c8039a23c95d9"
+      "sha256": "b6135ac1838a02e1a9506918ecc3b80e661e3451bb72b991a3cb9346829911a6"
     },
     {
       "name": "googlechat",
@@ -201,10 +201,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/googlechat.ts",
-      "sha256": "93dadf4de9f38474c8fcc8d84eb916eea599cf4fefb41595b735be499c4af646"
+      "sha256": "8f8d5a82861042ddf893c01333459eb0a7495c58e2c4c82270f41172b37e9307"
     },
     {
       "name": "msteams",
@@ -215,10 +215,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/msteams.ts",
-      "sha256": "9634c9b6f376fd08b4f378c2cd3b3089c5c5a9a802e23c099df863d519fbd467"
+      "sha256": "c91aaab84b71bdfd8b578c964ee02efe8c764f861bf0c47687e5b95c31082637"
     },
     {
       "name": "whatsapp",
@@ -229,10 +229,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/whatsapp.ts",
-      "sha256": "3766abfcbec0b662632f623697b2cdf620dda902e6ab4dcd9bcd57dddfb9cd70"
+      "sha256": "efbe355ef93516ba6b9b09df260058d224bcf8c49c56126ccbc71f1594953162"
     },
     {
       "name": "imessage",
@@ -243,10 +243,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/imessage.ts",
-      "sha256": "5c896165eedcd97480032a3232b917910a63643f704d23fa8e2834a56e876f6f"
+      "sha256": "bd25360288647491b5b9aa1c2e32c257b6f9f83b93e796d22be217f2e7cdf11f"
     },
     {
       "name": "line",
@@ -257,10 +257,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/line.ts",
-      "sha256": "0e30b9e582723a552796fdde143db61116ff96c360dbb07b78af2f4020584bad"
+      "sha256": "04e485eb5548a3e9e481e2c0fa5db0dab132a685d0b3c898c8712c749521f50e"
     },
     {
       "name": "mattermost",
@@ -271,10 +271,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/mattermost.ts",
-      "sha256": "48a9cc771aaf26d854ca7ade4abd6c88d9988ab0b387f1eeda472a1ad82cf1cb"
+      "sha256": "f87eb04008976fb4bc2f6d60081b856bbc9b709f9ca9aaeef0c1c0dc10e67cbf"
     },
     {
       "name": "node-sync",
@@ -285,9 +285,9 @@
       "verified": "loopback",
       "permissions": ["cron", "sync", "submit", "events", "knowledge"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/node-sync.ts",
-      "sha256": "350465aaf9cbee4c41ce7e266351059e5bd27421022a4035df6a01afcbc8b164"
+      "sha256": "95f083af98edbed2162498bf1438e00fae58690a1f8f3043d8f9533a4b051333"
     },
     {
       "name": "agent-mesh-hub",
@@ -298,7 +298,7 @@
       "verified": "loopback",
       "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
       "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
@@ -311,7 +311,7 @@
       "verified": "loopback",
       "permissions": ["submit", "effect", "events", "cron"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
       "sha256": "a157dee1f08c006f222b4bf7a08a91093e0b26062381f2f3487cfd4d4fee1cf6"
     },
@@ -324,10 +324,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/wechat.ts",
-      "sha256": "ba54e48ab396b5ca8ed863f1b771a9be80ed5ec18bbbb8b8119f0dd995063a8c"
+      "sha256": "f764848fb9765bf0e2d663b94f8e7effb18a41d8d956241ab4a60e0387ae83b1"
     },
     {
       "name": "twitch",
@@ -338,10 +338,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["long-connection", "local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/twitch.ts",
-      "sha256": "0fc4e22e362051d6253d5e14d6a881515a88d03804f3903039fed5b9454abb53"
+      "sha256": "7bbf62330032da4620d99be0fa0347fb603979d9ef2da5a17b734f05df4be512"
     },
     {
       "name": "sms",
@@ -352,10 +352,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/sms.ts",
-      "sha256": "e2ff8bd1db8bf2658b677efcbbf977a0019a5ba2ecbbb82501ffea1bea764891"
+      "sha256": "1eb60b9bae417223a9b72ad9dcd5b2e07dd5908b4e95add0b7914d69bb97ed6d"
     },
     {
       "name": "x",
@@ -366,10 +366,10 @@
       "verified": "mock",
       "permissions": ["channel", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/x.ts",
-      "sha256": "df3a35ab1e6fdb25c6b7c1f13917eddcf62856edca85f9ca4c0f7466fa9b6533"
+      "sha256": "96f34cd6b86a8c8dc973abc3b04e3cef6f0c1999aef7a63b6ae5e860dc46b5bc"
     },
     {
       "name": "archive",
@@ -380,9 +380,9 @@
       "verified": "loopback",
       "permissions": ["cron"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/archive/index.ts",
-      "sha256": "7bc961a048f3e6034904d4b4bf9b3876ef78d80fef92b893c439ac1b1d5f1357"
+      "sha256": "19453fedde05e4046b44ebdb853638c7a1a433e1e4c04e91ecb27c9913994906"
     },
     {
       "name": "feishu",
@@ -393,10 +393,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["long-connection", "local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
-      "sha256": "64f044be932dfa22b17adc0d770aa3edf989eecdf643834a8cfb707219ff784c"
+      "sha256": "5b946e64cb4cb6d915ad846a456cf94716f340ea1d41699d1cb37b3722bbbac0"
     },
     {
       "name": "qqbot",
@@ -407,10 +407,10 @@
       "verified": "mock",
       "permissions": ["channel"],
       "requires_host": ["long-connection", "local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/qqbot/index.ts",
-      "sha256": "79aa916d14b052ce354188b62ab7cefbad8789fca04937aac9d9d8f7507710bd"
+      "sha256": "b1b4262babd58133b7b4aa1d9bc5943be3e2cc0f5667f8197d55bda4ce1f4884"
     },
     {
       "name": "github-sync",
@@ -421,7 +421,7 @@
       "verified": "mock",
       "permissions": ["events", "effect", "submit", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/github-sync/index.ts",
       "sha256": "e52afd07323b545d5683c1de2ea9a9e18e912efff1a5a79030a9f4b2744abeb0"
     },
@@ -434,7 +434,7 @@
       "verified": "loopback",
       "permissions": ["effect"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/git-mr/index.ts",
       "sha256": "742e3c262fdb61260975358d1e15f7e36d83e5341235cdc622d5fe1d9245c3b9"
     },
@@ -447,7 +447,7 @@
       "verified": "loopback",
       "permissions": ["effect"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/github-mr/index.ts",
       "sha256": "877389db8f28ff25a89fbaf551f11732d2802a6a6a5ee9bbeafc3e6873b94d7d"
     },
@@ -460,7 +460,7 @@
       "verified": "mock",
       "permissions": ["knowledge", "cron"],
       "requires_host": ["local-process", "stdio"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/knowledge-sync/index.ts",
       "sha256": "e214c1de7c2f4dac9a83668edeb7728c5199e1f67e57314221a0761073b5428f"
     },
@@ -474,7 +474,7 @@
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
       "requires_host": [],
-      "min_core": "0.2.0",
+      "min_core_version": "0.2.0",
       "file": "plugins/opencompute-runner/index.ts",
       "sha256": "20b087c7e72a32bceef2a7fb6c50f5ca6ef625039ff8774e15ba9a0d0b5fec72"
     },
@@ -488,7 +488,7 @@
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
       "requires_host": [],
-      "min_core": "0.2.0",
+      "min_core_version": "0.2.0",
       "file": "plugins/cloudflare-runner/index.ts",
       "sha256": "77c8cb039492b19d6aac6f9f88ae0b3fc0444e1d195168bdbe44681c94605bdc"
     },
@@ -501,7 +501,7 @@
       "verified": "mock",
       "permissions": ["cron", "trigger", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/rss-watch/index.ts",
       "sha256": "44d955f52eaa36789bfd8e7f4a740a462e8551d55ad0e378b5f96d5ab4243280"
     },
@@ -514,7 +514,7 @@
       "verified": "mock",
       "permissions": ["cron", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/daily-brief/index.ts",
       "sha256": "75a18a6cc4d348525e87a2e866463ef51de58fd73e17c3db1a9377ab1408dc8a"
     },
@@ -527,7 +527,7 @@
       "verified": "mock",
       "permissions": ["events", "effect", "submit", "http"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/git-sync/index.ts",
       "sha256": "c6608c48c25b73cc9ac2303825ce8c12767ba94c55fa4a7ca5736605cdca2fdc"
     },
@@ -541,7 +541,7 @@
       "capabilities": ["ephemeral", "deployed"],
       "permissions": ["exec"],
       "requires_host": ["local-process"],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/local-runner/index.ts",
       "sha256": "a9fd4af3e9968e636354771dee7fced5467fa188a25a932ae2de5d035bb709ef"
     },
@@ -554,7 +554,7 @@
       "verified": "loopback",
       "permissions": ["cron", "submit"],
       "requires_host": [],
-      "min_core": "0.3.0",
+      "min_core_version": "0.3.0",
       "file": "plugins/fn-distill/index.ts",
       "sha256": "c4f295164c05cab45a228f9fe29e9a91480b64aec063f69af3d3fa624f9f5f38"
     }

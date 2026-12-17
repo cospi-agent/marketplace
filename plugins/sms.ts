@@ -35,7 +35,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/sms.ts", "name": "sms", "enabled": true,
  *     "permissions": ["channel", "http"],
- *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Twilio 兼容 webhook 短请求入站);市场清单 transport=webhook
+ *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Twilio 兼容 webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "account_sid": "ACxxxx", "auth_token": "env:SMS_AUTH_TOKEN",
  *                 "from_number": "+15550001111",
  *                 "allow_users": ["+15550002222"],

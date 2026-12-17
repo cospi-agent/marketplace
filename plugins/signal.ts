@@ -78,7 +78,7 @@ interface RpcLine {
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/signal.ts", "name": "signal", "enabled": true,
  *     "permissions": ["channel"],
- *     "requires_host": ["long-connection", "local-process", "stdio"], "min_core": "0.3.0",  // signal-cli 常驻 stdio JSON-RPC 流 + 本机进程;市场清单 transport=long-connection
+ *     "requires_host": ["long-connection", "local-process", "stdio"], "min_core_version": "0.3.0",  // signal-cli 常驻 stdio JSON-RPC 流 + 本机进程;市场清单 transport=long-connection
  *     "config": { "command": "signal-cli", "account": "+8613800138000",
  *                 "args": ["--trust-new-identities", "on"], "send_timeout_ms": 30000,
  *                 "allow_users": ["+8613900139000"], "trigger_words": ["/cospi"],

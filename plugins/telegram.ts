@@ -64,7 +64,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/telegram.ts", "name": "telegram", "enabled": true,
  *     "permissions": ["channel", "http"],
- *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(webhook 短请求入站;getUpdates 长轮询变体需常驻 Node 宿主);市场清单 transport=webhook
+ *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(webhook 短请求入站;getUpdates 长轮询变体需常驻 Node 宿主);市场清单 transport=webhook
  *     "config": { "bot_token": "env:TELEGRAM_BOT_TOKEN", "mode": "webhook",
  *                 "webhook_secret": "env:TELEGRAM_WEBHOOK_SECRET", "bot_username": "my_cospi_bot",
  *                 "allow_users": ["12345"], "trigger_words": ["/cospi"],

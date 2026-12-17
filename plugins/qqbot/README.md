@@ -81,7 +81,7 @@ plugins.json 条目(config 全量,凭据零明文):
   "enabled": true,
   "permissions": ["channel"],
   "requires_host": ["long-connection", "local-process"],
-  "min_core": "0.3.0",
+  "min_core_version": "0.3.0",
   "config": {
     "app_id": "env:QQBOT_APP_ID",
     "app_secret": "env:QQBOT_APP_SECRET",
@@ -101,7 +101,7 @@ plugins.json 条目(config 全量,凭据零明文):
   "enabled": true,
   "permissions": ["channel"],
   "requires_host": ["long-connection", "local-process"],
-  "min_core": "0.3.0",
+  "min_core_version": "0.3.0",
   "config": {
     "app_id": "env:QQBOT_APP_ID",
     "app_secret": "env:QQBOT_APP_SECRET",

@@ -64,7 +64,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/msteams.ts", "name": "msteams", "enabled": true,
  *     "permissions": ["channel", "http"],
- *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Activity 短请求入站);市场清单 transport=webhook
+ *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Activity 短请求入站);市场清单 transport=webhook
  *     "config": { "app_id": "env:TEAMS_APP_ID", "app_password": "env:TEAMS_APP_PASSWORD",
  *                 "tenant_id": "botframework", "api_base": "https://smba.trafficmanager.net",
  *                 "allow_users": ["29:abc"], "trigger_words": ["/cospi"],

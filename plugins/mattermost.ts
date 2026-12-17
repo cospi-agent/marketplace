@@ -50,7 +50,7 @@ type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): Asyn
  * 登记(plugins.json 条目形状):
  *   { "module": "<stateDir>/plugins/mattermost.ts", "name": "mattermost", "enabled": true,
  *     "permissions": ["channel", "http"],
- *     "requires_host": [], "min_core": "0.3.0",  // 无宿主依赖(Outgoing Webhook 短请求入站);市场清单 transport=webhook
+ *     "requires_host": [], "min_core_version": "0.3.0",  // 无宿主依赖(Outgoing Webhook 短请求入站);市场清单 transport=webhook
  *     "config": { "server_url": "https://mm.example.com", "bot_token": "env:MM_BOT_TOKEN",
  *                 "outgoing_token": "env:MM_OUTGOING_TOKEN", "team_id": "abcd1234",
  *                 "allow_users": ["xk9q1e0r5y"], "trigger_words": ["/cospi"],
