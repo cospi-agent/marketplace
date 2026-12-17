@@ -87,7 +87,11 @@
     },
     {
       "name": "approval-im",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "APPROVAL_WEBHOOK_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "出站/入站共用 HMAC 签名密钥(webhook_secret)" },
+        { "name": "APPROVAL_CARD_WEBHOOK", "scope": "shared", "required": false, "secret": true, "desc": "出站审批卡片的投递 Webhook 地址(不配只登记不外发)" }
+      ],
       "description": "审批效果消费与交互回执:消费 create_approval 发审批卡片(幂等),HTTP 回调 HMAC 验签+防重放接收 approve/reject 决议,经 trigger 回写引擎;审批人白名单与审批窗口硬闸。配置:{webhook_secret, approvers?, timeout_s?, target_channel?}",
       "author": "cospi",
       "category": "automation",
@@ -105,7 +109,10 @@
     },
     {
       "name": "ops-alert",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "OPS_ALERT_WEBHOOK", "scope": "shared", "required": true, "secret": true, "desc": "告警卡片投递的 Webhook 地址(webhook_url,自带鉴权路径)" }
+      ],
       "description": "运维/漂移/预算告警聚合:订阅 asset.drift、budget.soft、连续失败事件,冷却窗口去重 + effect once 防风暴 + 退避重试推送管理员 Webhook,载荷脱敏。配置:{webhook_url, cooldown_s?, events?, min_failures?}",
       "author": "cospi",
       "category": "automation",
@@ -121,7 +128,12 @@
     },
     {
       "name": "custom-channel-bridge",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "BRIDGE_INBOUND_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "入站 HMAC 验签密钥(inbound_secret)" },
+        { "name": "BRIDGE_OUTBOUND_URL", "scope": "shared", "required": true, "secret": true, "desc": "出站投递地址(outbound_url,泄露即等于投递权)" },
+        { "name": "BRIDGE_OUTBOUND_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "出站令牌(配了才带 authorization 头)" }
+      ],
       "description": "企业自有渠道标准化桥接:入站 Webhook 验签(时间戳防重放)后按字段映射 ingest 进标准渠道,出站回调企业 Webhook(超时控制+脱敏),群聊/私聊目标隔离。配置:{name, inbound_secret, outbound_url, outbound_token?, user_field?, text_field?, target_field?, group_field?, timeout_ms?}",
       "author": "cospi",
       "category": "channels",
@@ -138,7 +150,12 @@
     },
     {
       "name": "telegram",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "TELEGRAM_BOT_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Bot API 令牌(bot_token)" },
+        { "name": "TELEGRAM_WEBHOOK_SECRET", "scope": "shared", "required": false, "secret": true, "desc": "webhook 验签密钥(未配一律 401;polling 模式不用)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Telegram 渠道:webhook(secret 验签)/getUpdates 长轮询双模式,陌生人私聊走 claim_code 配对认领,群聊仅 @机器人/触发词响应,出站脱敏。配置:{bot_token, mode?, webhook_secret?, allow_users?, trigger_words?, bot_username?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -155,7 +172,12 @@
     },
     {
       "name": "discord",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "DISCORD_BOT_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Bot Token(Gateway 连接与出站)" },
+        { "name": "DISCORD_PUBLIC_KEY", "scope": "shared", "required": false, "desc": "Developer Portal 应用公钥(interactions 验签,未配一律 401)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Discord 渠道:零 SDK Gateway(identify/心跳/MESSAGE_CONTENT Intent),interactions ed25519 验签 + PING,guild_ids 白名单,陌生人配对认领,群聊 mention/触发词过滤,出站脱敏。配置:{bot_token, public_key?, guild_ids?, allow_users?, trigger_words?, bot_user_id?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -175,7 +197,12 @@
     },
     {
       "name": "slack",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "SLACK_BOT_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Bot Token(Events 订阅与出站)" },
+        { "name": "SLACK_SIGNING_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "请求签名密钥(signing_secret,验签)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Slack 渠道(Events API):X-Slack-Signature 验签 + 时间窗防重放,url_verification,app_mention/触发词过滤,陌生人配对认领,chat.postMessage 出站脱敏。配置:{bot_token, signing_secret, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -192,7 +219,14 @@
     },
     {
       "name": "wecom",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "WECOM_CORP_ID", "scope": "shared", "required": true, "desc": "企业 ID(corp_id)" },
+        { "name": "WECOM_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "企业应用 Secret(取 access token)" },
+        { "name": "WECOM_CALLBACK_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "回调验签 token" },
+        { "name": "WECOM_AES_KEY", "scope": "shared", "required": true, "secret": true, "desc": "回调消息体 AES 解密密钥(encoding_aes_key)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "企业微信渠道:回调 AES-256-CBC 解密 + msg_signature 验签(纯 node:crypto),GET echostr 验证回显,群聊/私聊隔离,access_token 缓存,出站脱敏。配置:{corp_id, agent_id, secret, token, encoding_aes_key, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -209,7 +243,11 @@
     },
     {
       "name": "matrix",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "MATRIX_ACCESS_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "访问令牌(access_token,/sync 与发送鉴权)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Matrix 渠道:零 SDK Client-Server API /sync 长轮询(since 游标持久化,重启续拉),joined_member_count 判定 dm/group,mention/触发词门控,陌生人配对认领,出站脱敏。配置:{homeserver, access_token, user_id, filter_room_ids?, sync_interval_s?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -228,7 +266,10 @@
     },
     {
       "name": "signal",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Signal 渠道:signal-cli JSON-RPC stdio 子进程收发,信封按 sourceNumber/groupId 区分 dm/group,触发词门控,陌生人配对认领,onStop 杀进程干净退出,出站脱敏。配置:{command, args?, account, send_timeout_ms?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -248,7 +289,11 @@
     },
     {
       "name": "googlechat",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "GCAM_VERIFY_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "兜底校验令牌(JWT 验签失败后比对 payload.token)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Google Chat 渠道:入站事件 Google 签名 JWT(可注入验签)或 verification_token 兜底,space 白名单 + DM 空间识别,触发词门控,陌生人配对认领,incoming webhook 出站脱敏。配置:{webhook_url?, verification_token?, jwks_url?, space_ids?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -265,7 +310,12 @@
     },
     {
       "name": "msteams",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "TEAMS_APP_ID", "scope": "shared", "required": true, "desc": "应用(机器人)ID(app_id,验签 aud 与 OAuth client_id)" },
+        { "name": "TEAMS_APP_PASSWORD", "scope": "shared", "required": true, "secret": true, "desc": "应用密码(OAuth client_credentials)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Microsoft Teams 渠道(Bot Framework):入站 JWT 验签(可注入),conversation 群/私区分 + <at> mention 剥词,陌生人配对认领,OAuth token 缓存 + REST 出站脱敏。配置:{app_id, app_password, tenant_id?, api_base?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -282,7 +332,13 @@
     },
     {
       "name": "whatsapp",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "WHATSAPP_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Cloud API 凭据(token,出站)" },
+        { "name": "WHATSAPP_VERIFY_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "webhook 校验令牌(verify_token)" },
+        { "name": "WHATSAPP_APP_SECRET", "scope": "shared", "required": false, "secret": true, "desc": "webhook 验签 App Secret" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "WhatsApp 渠道(官方 Business Cloud API):webhook verify_token 回显 + X-Hub-Signature-256 验签,message id 重放去重,陌生人配对认领,群聊触发词门控,Graph API 出站脱敏。配置:{phone_number_id, token, verify_token, app_secret?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -299,7 +355,10 @@
     },
     {
       "name": "imessage",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "iMessage 渠道(macOS 本地):chat.db 只读增量轮询(ROWID 游标落文件,首拍只取最新一条),chat.guid 派生 dm/group,触发词门控,陌生人配对认领,osascript 出站脱敏。配置:{db_path?, outbox_interval_s?, send_command?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -317,7 +376,12 @@
     },
     {
       "name": "line",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "LINE_CHANNEL_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "webhook 验签密钥(channel_secret)" },
+        { "name": "LINE_CHANNEL_ACCESS_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "出站访问令牌(channel_access_token)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "LINE 渠道:X-Line-Signature 验签,60s 被动 replyToken 优先/超窗 push,message id 重放去重,陌生人配对认领,群聊触发词门控,出站脱敏。配置:{channel_secret, channel_access_token, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -334,7 +398,12 @@
     },
     {
       "name": "mattermost",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "MM_BOT_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "Bot 账号令牌(出站发帖用)" },
+        { "name": "MM_OUTGOING_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "Outgoing Webhook 验签 token(未配一律 401)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Mattermost 渠道:Outgoing Webhook token 验证(未配一律 401 不裸奔),team_id 旁证防串团队,post_id 重放去重,陌生人配对认领,REST 出站脱敏。配置:{server_url, bot_token?, outgoing_token?, team_id?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -351,7 +420,10 @@
     },
     {
       "name": "node-sync",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "GIT_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "Git 托管平台凭据(token;缺省走本机 SSH)" }
+      ],
       "description": "多机同步与公共工具分发:personal 模式 Git 分支合并(冲突 merge --abort 保留双分支并开冲突工单,绝不静默覆盖),team-overlay 模式白名单只读下发(managed.json 哈希保护用户改动),按节点分片 JSONL 事实经 api.sync 幂等导入,安全红线 cospi.db/.env/daemon.secret 永不入库。配置:{mode, remote, main_branch?, interval_s?, sync_facts?, overlay_paths?, alias?, token?}",
       "author": "cospi",
       "category": "automation",
@@ -392,7 +464,10 @@
     },
     {
       "name": "agent-mesh-node",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "MESH_NODE_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "node 模式自身鉴权令牌(hub 侧按节点各配,键名自定)" }
+      ],
       "description": "主从协同 Node 模式(config.mode=node,与 agent-mesh-hub 同文件双登记档之一):主动出站长连(NAT 友好)+ 断线退避补拉,hop_count 超限与 person 越权 fail-closed 拒绝,api.submit 幂等建票执行,报告/求助/摘要经 effect 异步回推(全链 api.redact)。配置:{mode, hub_url, token, tags?, heartbeat_s?, max_hops?, allow_persons?}",
       "author": "cospi",
       "category": "automation",
@@ -410,7 +485,14 @@
     },
     {
       "name": "wechat",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "WECHAT_APP_ID", "scope": "shared", "required": true, "desc": "应用 ID(app_id,取 access token)" },
+        { "name": "WECHAT_APP_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "应用 Secret(取 access token)" },
+        { "name": "WECHAT_CALLBACK_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "回调验签 token" },
+        { "name": "WECHAT_AES_KEY", "scope": "shared", "required": true, "secret": true, "desc": "回调消息体 AES 解密密钥(encoding_aes_key)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "微信消息渠道(微信公众平台订阅号/服务号会话):回调 msg_signature 验签 + AES 解密(appid 尾校验),MsgId 去重 ingest dm:<openid>,subscribe 事件认领/欢迎,被动回复(5s 加密 XML)/客服消息(48h 窗口,45015 明确抛错)双出站模式,陌生人 claim_code 配对认领,全链脱敏。配置:{app_id, secret, token, encoding_aes_key, reply_mode?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -427,7 +509,11 @@
     },
     {
       "name": "twitch",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "TWITCH_OAUTH", "scope": "shared", "required": false, "secret": true, "desc": "IRC OAuth 令牌(oauth:xxx;发消息必需,匿名只读可不配)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "Twitch 渠道(官方 IRC-over-WebSocket 聊天):匿名 justinfan 或 OAuth 登录,PRIVMSG 频道消息触发词门控、WHISPER 私信配对认领,PING/PONG + 断线指数退避重连,出站脱敏;匿名模式禁发消息。配置:{channels, nick?, oauth_token?, allow_users?, trigger_words?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -446,7 +532,11 @@
     },
     {
       "name": "sms",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "SMS_AUTH_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Twilio Auth Token(验签与 REST 鉴权)" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "短信渠道(Twilio 兼容):入站 X-Twilio-Signature(HMAC-SHA1)验签 + MessageSid 重放去重,出站 Messages.json REST(Basic 鉴权),回复走 REST 不用 TwiML,陌生人 claim_code 配对认领,全链脱敏。配置:{account_sid, auth_token, from_number, api_base?, allow_users?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -463,7 +553,12 @@
     },
     {
       "name": "x",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "X_BEARER_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "OAuth2 user context Bearer 令牌(dm.read/dm.write)" },
+        { "name": "X_WEBHOOK_AUTH_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "Account Activity webhook 验签令牌" },
+        { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(daemon_token;不配读 <stateDir>/daemon.secret)" }
+      ],
       "description": "X/Twitter 渠道(API v2 私信):Account Activity CRC 挑战(HMAC-SHA256)+ webhook 签名验签,direct_message_events 去重 ingest(自身消息忽略),DM send 出站脱敏,陌生人 claim_code 配对认领。配置:{bearer_token, webhook_auth_token, api_base?, account_id?, allow_users?, daemon_url?, daemon_token?}",
       "author": "cospi",
       "category": "channels",
@@ -480,7 +575,10 @@
     },
     {
       "name": "archive",
-      "version": "1.1.0",
+      "version": "1.1.1",
+      "env": [
+        { "name": "ARCHIVE_REMOTE_URL", "scope": "shared", "required": false, "desc": "归档仓远端地址(bare 仓/SSH URL;不配只落本地)" }
+      ],
       "description": "会话/审计流 git 归档(主仓迁入):ticket/路由/事件/用量按天增量脱敏落 git 并推远端,游标水位幂等、无新行零提交、sessions 可关。配置:{remote_url, interval_s?, sessions?}",
       "author": "cospi",
       "category": "devtools",
@@ -497,7 +595,12 @@
     },
     {
       "name": "feishu",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "FEISHU_APP_ID", "scope": "shared", "required": true, "desc": "自建应用 ID(app_id,取 tenant_access_token)" },
+        { "name": "FEISHU_APP_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "自建应用 Secret(app_secret)" },
+        { "name": "BRIDGE_AUTH", "scope": "shared", "required": false, "secret": true, "desc": "远端桥接鉴权签名值(RemoteChannelAdapter auth;不用桥接可不配)" }
+      ],
       "description": "飞书渠道(主仓迁入,SDK-free 原生长连接):pbbp2 帧编解码/分片重组/ACK/心跳,事件 ingest 剥 @_user_NN,线程回复回退 chat,出站脱敏。配置:{app_id, app_secret, users?, default_user?, domain?}",
       "author": "cospi",
       "category": "channels",
@@ -516,7 +619,12 @@
     },
     {
       "name": "qqbot",
-      "version": "1.0.1",
+      "version": "1.0.2",
+      "env": [
+        { "name": "QQBOT_APP_ID", "scope": "shared", "required": true, "desc": "机器人应用 ID(app_id,取 access token)" },
+        { "name": "QQBOT_APP_SECRET", "scope": "shared", "required": true, "secret": true, "desc": "机器人应用 Secret(app_secret)" },
+        { "name": "BRIDGE_AUTH", "scope": "shared", "required": false, "secret": true, "desc": "远端桥接鉴权签名值(RemoteChannelAdapter auth;不用桥接可不配)" }
+      ],
       "description": "QQ 机器人渠道(主仓迁入):机器人 WebSocket(Hello/Identify/心跳),被动回复优先超窗转主动、1800 字切块、token 缓存,群剥 mention。配置:{app_id, app_secret, sandbox?, users?, default_user?, intents?}",
       "author": "cospi",
       "category": "channels",
@@ -535,7 +643,11 @@
     },
     {
       "name": "github-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "GITHUB_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "发 issue 评论的凭据(token,出站回写)" },
+        { "name": "GITHUB_WEBHOOK_SECRET", "scope": "shared", "required": false, "secret": true, "desc": "webhook 验签密钥(与 GitHub webhook 配置一致)" }
+      ],
       "description": "GitHub issue/事件同步(主仓迁入):webhook 验签 401/400、bot 回声过滤、按标派单与冲突裁决,stage.changed 经 effect 幂等回写 issue 状态与评论。配置:{bot_login, base?, token?, dispatch_label?, user?, public?, webhook_secret?}",
       "author": "cospi",
       "category": "automation",
@@ -553,7 +665,10 @@
     },
     {
       "name": "git-mr",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "GIT_PLATFORM_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "托管平台访问凭据(创建/查询变更单;纯 Git 模式不需要)" }
+      ],
       "description": "变更单 MR/PR 多平台(主仓迁入,cospi#61):GitHub/GitLab/Gitea/纯 Git 四后端,create_mr 效果建单/复用/纯 Git 回执,422 归并、补推失败抛回重试、出站脱敏。配置:{repo, provider?, base?, token?, api_base?, remote?}",
       "author": "cospi",
       "category": "devtools",
@@ -570,7 +685,10 @@
     },
     {
       "name": "github-mr",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "GITHUB_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "GitHub 访问凭据(创建/查询 PR;换平台换对应 token)" }
+      ],
       "description": "git-mr 兼容别名(主仓迁入):同配置同行为,仅缺省 provider=github(旧配置零改动迁移);多平台能力见 git-mr。配置:{repo, provider?, base?, token?, api_base?, remote?}",
       "author": "cospi",
       "category": "devtools",
@@ -606,7 +724,10 @@
     },
     {
       "name": "opencompute-runner",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "OPENCOMPUTE_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "算力平台访问令牌(token)" }
+      ],
       "description": "L2 Runner 插件(OpenCompute 平台,cospi#64 协议):能力档 ephemeral+deployed——health/run 一次性脚本与 deploy/invoke/remove 固化函数全生命周期,Bearer 认证、async 状态轮询、错误透传;安全硬闸 fail-closed(明文密钥/allowHosts/越界拒,凭据不进沙箱);线协议假设见 README。配置:{endpoint, token, mode?, timeout_s?, default_allow_hosts?}",
       "author": "cospi",
       "category": "runners",
@@ -625,7 +746,10 @@
     },
     {
       "name": "cloudflare-runner",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "COSPI_CF_TOKEN", "scope": "shared", "required": true, "secret": true, "desc": "cf-runner bearer 令牌(token,与 RUNNER_TOKEN 同值)" }
+      ],
       "description": "L2 Runner 插件(Cloudflare Workers,主仓 cfworker 迁移升级 + cf/runner 服务端附属目录):能力档 ephemeral+deployed——sync/async 任务与 /functions 固化函数生命周期,D1 行列映射;CF 沙箱真上限硬闸、CAP_HOSTS 白名单、wrangler/D1/R2 部署步骤见 README;token env:COSPI_CF_TOKEN。配置:{base?, token, mode?, timeout_s?, default_allow_hosts?}",
       "author": "cospi",
       "category": "runners",
@@ -644,7 +768,10 @@
     },
     {
       "name": "rss-watch",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "RSS_FEED_URL", "scope": "shared", "required": false, "secret": true, "desc": "私有订阅地址(整串含令牌)" }
+      ],
       "description": "RSS/Atom/网页订阅监控:定时增量拉取(GUID/link/内容哈希去重,游标幂等),关键词过滤低噪声入 trigger 队列(key 纯哈希),可选知识索引(启用 config.knowledge 时需在本条 permissions 补 knowledge)或回执链推送摘要;仅 http(s)+来源白名单+正文 UTF-8 字节上限+超时,推送失败只重试通知不重复触发。配置:{feeds, interval_s?, max_bytes?, notify?, knowledge?}",
       "author": "cospi",
       "category": "automation",
@@ -661,7 +788,10 @@
     },
     {
       "name": "daily-brief",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "DAILY_BRIEF_ICS_URL", "scope": "shared", "required": false, "secret": true, "desc": "私有日历订阅地址(整串含令牌;不配跳过日程段)" }
+      ],
       "description": "每日简报:cron 固定节拍或 hour 当日幂等,聚合日程(ICS 零依赖解析)/待办(笔记未勾选)/邮件摘要/近期工单进展(<stateDir>/archive/),日历未配置或拉取失败优雅降级为待办+工单汇总,全空产最小简报(skip_when_empty 可跳过),整张过 api.redact 后经回执链推送 <adapter>:<target>。配置:{cron_s?, hour?, channel?, target?, sources?{ics_url?, notes_dir?, mail_dir?}, skip_when_empty?}",
       "author": "cospi",
       "category": "productivity",
@@ -691,7 +821,11 @@
     },
     {
       "name": "git-sync",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "GIT_PLATFORM_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "发 issue 评论的凭据(token,出站回写)" },
+        { "name": "GIT_SYNC_WEBHOOK_SECRET", "scope": "shared", "required": false, "secret": true, "desc": "webhook 验签密钥(与平台 webhook 配置一致)" }
+      ],
       "description": "多平台 issue 标签派单与状态回写(GitHub/GHE、GitLab 自建、Gitea/Forgejo):与 git-mr 同款 provider 识别,按平台验签失败 401 零建票,bot_login 自我回写防环,origin 归并幂等去重,stage.changed 经 effect 幂等回写 issue 评论,载荷/出站全脱敏;内网团队闭环补齐。配置:{repo, bot_login, provider?, api_base?, base?, token?, webhook_secret?}",
       "author": "cospi",
       "category": "automation",
@@ -779,7 +913,11 @@
     },
     {
       "name": "sls-shipper",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "env": [
+        { "name": "SLS_ACCESS_KEY_ID", "scope": "shared", "required": false, "secret": true, "desc": "阿里云 AccessKeyId(sign 模式必填;webtracking 免签不用)" },
+        { "name": "SLS_ACCESS_KEY_SECRET", "scope": "shared", "required": false, "secret": true, "desc": "阿里云 AccessKeySecret(sign 模式必填)" }
+      ],
       "description": "cospi 域事件批量投递阿里云 SLS(日志服务):onEvent 双阈值攒批 → 脱敏(密钥特征打码+api.redact)→ fetch 直投;sign 模式 AK/SK HMAC-SHA1 签名 PutLogs(未压缩 protobuf,node:crypto 自签名)或 webtracking 免签形态,失败指数退避、上限丢弃计数绝不 throw 出插件边界,适配层可换 ES/Loki(README 附样例)。配置:{project, logstore, region?, endpoint?, mode?, access_key_id?, access_key_secret?, topic?, source?, events?, batch_max?, flush_interval_s?, max_retries?, retry_base_s?, retry_max_s?, max_buffer?}",
       "author": "cospi",
       "category": "automation",

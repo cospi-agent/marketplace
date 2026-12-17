@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// marketplace.json 校验门:结构/命名/权限/宿主能力声明(requires_host/min_core_version/transport)/来源/完整性(sha256)/元数据(category、verified)/README 对账。
+// marketplace.json 校验门:结构/命名/权限/宿主能力声明(requires_host/min_core_version/transport)/env 声明(issue#21:形状/secret 硬门/消费点对账)/来源/完整性(sha256)/元数据(category、verified)/README 对账。
 //   node tools/validate.mjs              静态检查(file 条目算 sha 比对;entry 条目只查 URL 形)
 //   node tools/validate.mjs --fetch      连 entry 远端一起拉取校验(CI 用)
 //   node tools/validate.mjs --sha <文件>  打印文件 sha256(上架填条目用)
@@ -28,6 +28,27 @@ const MIN_CORE_RE = /^\d+\.\d+\.\d+$/;
 const TRANSPORTS = new Set(["webhook", "long-connection"]);
 const DIR_LAYOUT_RE = /^plugins\/[^/]+\/index\.ts$/;
 const FLAT_LAYOUT_RE = /^plugins\/[^/]+\.ts$/;
+// issue#21 manifest env 声明硬门(cospi#101 契约;单一真源 cospi 仓 packages/core/src/envdecl.ts):
+//   形状=name 变量名形/desc 必填且写人话/scope 封闭词表 private|shared/required、secret 只认布尔/名字不重复;
+//   凭据类名字必须 secret: true(脱敏联动硬门);声明名必须在插件源/README 找到实际消费点(防声明撒谎)。
+//   消费点=env:NAME 配置引用 / process.env.<NAME> / api.env.get|require("<NAME>");键名用户自定的 map 形配置
+//   (如 knowledge-sync 的 sources[].env、agent-mesh-hub 的 nodes.*.token)不声明,文档写明即可。
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const ENV_SCOPES = new Set(["private", "shared"]);
+const ENV_DESC_FILLER = /^(env|environment)[ _-]?(var|variable)s?$|^env$|^环境变量$/i;
+const SECRET_NAME_RE = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AES_KEY|OAUTH|_AK$)/;
+const ENV_PLACEHOLDERS = new Set(["VAR", "NAME", "KEY", "VALUE"]);
+const ENV_INFRA_NAMES = new Set(["PATH", "HOME", "LANG", "SHELL", "TZ", "USER", "PWD", "TMPDIR"]);
+
+/** issue#21 消费点抽取:refs=env:NAME 配置引用/文档登记名;procs=代码级固定名(process.env/api.env)。 */
+function envConsumers(text) {
+  const refs = new Set();
+  const procs = new Set();
+  for (const m of text.matchAll(/\benv:([A-Z_][A-Z0-9_]*)\b/g)) refs.add(m[1]);
+  for (const m of text.matchAll(/process\.env(?:\.|\[["'])([A-Z_][A-Z0-9_]*)/g)) procs.add(m[1]);
+  for (const m of text.matchAll(/api\.env\.(?:get|require)\(["']([A-Z_][A-Z0-9_]*)["']\)/g)) procs.add(m[1]);
+  return { refs, procs };
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
@@ -183,6 +204,55 @@ for (const p of plugins) {
     ok(bytes !== null, `${tag}: file 存在(${p.file})`);
     if (bytes !== null) {
       ok(SHA_RE.test(p.sha256 ?? "") && sha256(bytes) === p.sha256, `${tag}: sha256 匹配(不匹配=拒装,这里先行拦下)`);
+    }
+  }
+
+  // ── issue#21 env 声明硬门 + 消费点对账 ─────────────────────────────────────────────
+  const decls = p.env;
+  const declared = new Set();
+  if (decls !== undefined) {
+    ok(Array.isArray(decls), `${tag}: env 节是数组([{name, scope?, required?, desc, secret?}])`);
+    if (Array.isArray(decls)) {
+      for (const d of decls) {
+        const label = `${tag}: env "${d?.name ?? "(无名)"}"`;
+        ok(typeof d?.name === "string" && ENV_NAME_RE.test(d.name), `${label}: 名字为变量名形([A-Za-z_][A-Za-z0-9_]*)`);
+        ok(
+          typeof d?.desc === "string" && d.desc.trim() !== "" && !ENV_DESC_FILLER.test(d.desc.trim()) && d.desc.trim() !== d.name,
+          `${label}: desc 必填且写人话(禁 "env var" 类废话/名字复读)`,
+        );
+        ok(d?.scope === undefined || ENV_SCOPES.has(d.scope), `${label}: scope 只认 private|shared`);
+        ok(d?.required === undefined || typeof d.required === "boolean", `${label}: required 只认布尔`);
+        ok(d?.secret === undefined || typeof d.secret === "boolean", `${label}: secret 只认布尔`);
+        ok(typeof d?.name !== "string" || !SECRET_NAME_RE.test(d.name) || d.secret === true, `${label}: 凭据类名字必须 secret: true(脱敏联动硬门)`);
+        ok(!declared.has(d?.name), `${label}: 名字不重复`);
+        if (typeof d?.name === "string") declared.add(d.name);
+      }
+    }
+  }
+  if (hasFile) {
+    let src = null;
+    try {
+      src = readFileSync(join(root, p.file));
+    } catch {
+      /* file 缺失已 FAIL */
+    }
+    if (src === null) continue;
+    const texts = [src.toString("utf8")];
+    if (DIR_LAYOUT_RE.test(p.file)) {
+      try {
+        texts.push(readFileSync(join(root, p.file.replace(/index\.ts$/, "README.md")), "utf8"));
+      } catch {
+        /* README 缺失已在上面 FAIL */
+      }
+    }
+    const { refs, procs } = envConsumers(texts.join("\n"));
+    const consumed = new Set([...refs, ...procs].filter((n) => !ENV_PLACEHOLDERS.has(n)));
+    for (const n of declared) {
+      ok(consumed.has(n), `${tag}: env "${n}" 在代码/README 有实际消费点(env:NAME 引用或 process.env/api.env,防声明撒谎)`);
+    }
+    for (const n of procs) {
+      if (ENV_INFRA_NAMES.has(n) || ENV_PLACEHOLDERS.has(n) || declared.has(n)) continue;
+      ok(false, `${tag}: ${n} 有代码级消费却未声明(补 manifest env 节;宿主自带变量入 ENV_INFRA_NAMES 白名单)`, true);
     }
   }
 }
