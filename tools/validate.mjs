@@ -90,8 +90,12 @@ for (const p of plugins) {
 
   const hasFile = typeof p.file === "string";
   const hasEntry = typeof p.entry === "string";
-  ok(hasFile !== hasEntry, `${tag}: file/entry 恰好一个`);
-  if (hasEntry) {
+  // issue#80 第三形:主仓 builtin 的声明面条目(代码随内核发行,无 file/entry——声明面统一进目录,代码不动)。
+  const isBuiltin = p.source === "builtin";
+  ok([hasFile, hasEntry, isBuiltin].filter(Boolean).length === 1, `${tag}: file/entry/builtin 恰好一个`);
+  if (isBuiltin) {
+    ok(!p.file && !p.entry && !p.sha256, `${tag}: builtin 形不带 file/entry/sha256(代码随内核)`);
+  } else if (hasEntry) {
     let u;
     try {
       u = new URL(p.entry);

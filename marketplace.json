@@ -10,8 +10,13 @@
       "author": "cospi",
       "category": "knowledge",
       "verified": "loopback",
-      "permissions": ["submit", "cron"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "submit",
+        "cron"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.2.0",
       "file": "plugins/deepwiki.ts",
       "sha256": "c6690ce03c8eb1e9c5fb788199630ffd129c3b0eb4c86d50935f392ef0a28f46"
@@ -23,7 +28,9 @@
       "author": "cospi",
       "category": "productivity",
       "verified": "mock",
-      "permissions": ["cron"],
+      "permissions": [
+        "cron"
+      ],
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/greeter.ts",
@@ -36,7 +43,10 @@
       "author": "cospi",
       "category": "productivity",
       "verified": "mock",
-      "permissions": ["cron", "submit"],
+      "permissions": [
+        "cron",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/self-review.ts",
@@ -49,7 +59,11 @@
       "author": "cospi",
       "category": "productivity",
       "verified": "mock",
-      "permissions": ["events", "cron", "submit"],
+      "permissions": [
+        "events",
+        "cron",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/skill-distill.ts",
@@ -62,7 +76,10 @@
       "author": "cospi",
       "category": "knowledge",
       "verified": "mock",
-      "permissions": ["cron", "knowledge"],
+      "permissions": [
+        "cron",
+        "knowledge"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/local-notes-sync.ts",
@@ -75,7 +92,12 @@
       "author": "cospi",
       "category": "automation",
       "verified": "mock",
-      "permissions": ["effect", "http", "events", "trigger"],
+      "permissions": [
+        "effect",
+        "http",
+        "events",
+        "trigger"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/approval-im.ts",
@@ -88,7 +110,10 @@
       "author": "cospi",
       "category": "automation",
       "verified": "mock",
-      "permissions": ["events", "effect"],
+      "permissions": [
+        "events",
+        "effect"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/ops-alert.ts",
@@ -101,7 +126,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -115,7 +143,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -129,8 +160,14 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
-      "requires_host": ["long-connection", "local-process"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/discord.ts",
@@ -143,7 +180,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -157,7 +197,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -171,8 +214,13 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["long-connection", "local-process"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/matrix.ts",
@@ -185,8 +233,14 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["long-connection", "local-process", "stdio"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process",
+        "stdio"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/signal.ts",
@@ -199,7 +253,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -213,7 +270,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -227,7 +287,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -241,8 +304,12 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "webhook",
       "file": "plugins/imessage.ts",
@@ -255,7 +322,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -269,7 +339,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -283,8 +356,16 @@
       "author": "cospi",
       "category": "automation",
       "verified": "loopback",
-      "permissions": ["cron", "sync", "submit", "events", "knowledge"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "cron",
+        "sync",
+        "submit",
+        "events",
+        "knowledge"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/node-sync.ts",
       "sha256": "95f083af98edbed2162498bf1438e00fae58690a1f8f3043d8f9533a4b051333"
@@ -296,7 +377,14 @@
       "author": "cospi",
       "category": "automation",
       "verified": "loopback",
-      "permissions": ["http", "effect", "exec", "trigger", "events", "submit"],
+      "permissions": [
+        "http",
+        "effect",
+        "exec",
+        "trigger",
+        "events",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
@@ -309,7 +397,12 @@
       "author": "cospi",
       "category": "automation",
       "verified": "loopback",
-      "permissions": ["submit", "effect", "events", "cron"],
+      "permissions": [
+        "submit",
+        "effect",
+        "events",
+        "cron"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/agent-mesh.ts",
@@ -322,7 +415,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -336,8 +432,13 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["long-connection", "local-process"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/twitch.ts",
@@ -350,7 +451,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -364,7 +468,10 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel", "http"],
+      "permissions": [
+        "channel",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "transport": "webhook",
@@ -378,8 +485,12 @@
       "author": "cospi",
       "category": "devtools",
       "verified": "loopback",
-      "permissions": ["cron"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "cron"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/archive/index.ts",
       "sha256": "19453fedde05e4046b44ebdb853638c7a1a433e1e4c04e91ecb27c9913994906"
@@ -391,8 +502,13 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["long-connection", "local-process"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
@@ -405,8 +521,13 @@
       "author": "cospi",
       "category": "channels",
       "verified": "mock",
-      "permissions": ["channel"],
-      "requires_host": ["long-connection", "local-process"],
+      "permissions": [
+        "channel"
+      ],
+      "requires_host": [
+        "long-connection",
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "transport": "long-connection",
       "file": "plugins/qqbot/index.ts",
@@ -419,7 +540,12 @@
       "author": "cospi",
       "category": "automation",
       "verified": "mock",
-      "permissions": ["events", "effect", "submit", "http"],
+      "permissions": [
+        "events",
+        "effect",
+        "submit",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/github-sync/index.ts",
@@ -432,8 +558,12 @@
       "author": "cospi",
       "category": "devtools",
       "verified": "loopback",
-      "permissions": ["effect"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "effect"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/git-mr/index.ts",
       "sha256": "742e3c262fdb61260975358d1e15f7e36d83e5341235cdc622d5fe1d9245c3b9"
@@ -445,8 +575,12 @@
       "author": "cospi",
       "category": "devtools",
       "verified": "loopback",
-      "permissions": ["effect"],
-      "requires_host": ["local-process"],
+      "permissions": [
+        "effect"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/github-mr/index.ts",
       "sha256": "877389db8f28ff25a89fbaf551f11732d2802a6a6a5ee9bbeafc3e6873b94d7d"
@@ -458,8 +592,14 @@
       "author": "cospi",
       "category": "knowledge",
       "verified": "mock",
-      "permissions": ["knowledge", "cron"],
-      "requires_host": ["local-process", "stdio"],
+      "permissions": [
+        "knowledge",
+        "cron"
+      ],
+      "requires_host": [
+        "local-process",
+        "stdio"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/knowledge-sync/index.ts",
       "sha256": "e214c1de7c2f4dac9a83668edeb7728c5199e1f67e57314221a0761073b5428f"
@@ -471,8 +611,13 @@
       "author": "cospi",
       "category": "runners",
       "verified": "mock",
-      "capabilities": ["ephemeral", "deployed"],
-      "permissions": ["exec"],
+      "capabilities": [
+        "ephemeral",
+        "deployed"
+      ],
+      "permissions": [
+        "exec"
+      ],
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/opencompute-runner/index.ts",
@@ -485,8 +630,13 @@
       "author": "cospi",
       "category": "runners",
       "verified": "mock",
-      "capabilities": ["ephemeral", "deployed"],
-      "permissions": ["exec"],
+      "capabilities": [
+        "ephemeral",
+        "deployed"
+      ],
+      "permissions": [
+        "exec"
+      ],
       "requires_host": [],
       "min_core_version": "0.2.0",
       "file": "plugins/cloudflare-runner/index.ts",
@@ -499,7 +649,11 @@
       "author": "cospi",
       "category": "automation",
       "verified": "mock",
-      "permissions": ["cron", "trigger", "submit"],
+      "permissions": [
+        "cron",
+        "trigger",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/rss-watch/index.ts",
@@ -512,7 +666,10 @@
       "author": "cospi",
       "category": "productivity",
       "verified": "mock",
-      "permissions": ["cron", "submit"],
+      "permissions": [
+        "cron",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/daily-brief/index.ts",
@@ -525,7 +682,12 @@
       "author": "cospi",
       "category": "automation",
       "verified": "mock",
-      "permissions": ["events", "effect", "submit", "http"],
+      "permissions": [
+        "events",
+        "effect",
+        "submit",
+        "http"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/git-sync/index.ts",
@@ -538,9 +700,16 @@
       "author": "cospi",
       "category": "runners",
       "verified": "loopback",
-      "capabilities": ["ephemeral", "deployed"],
-      "permissions": ["exec"],
-      "requires_host": ["local-process"],
+      "capabilities": [
+        "ephemeral",
+        "deployed"
+      ],
+      "permissions": [
+        "exec"
+      ],
+      "requires_host": [
+        "local-process"
+      ],
       "min_core_version": "0.3.0",
       "file": "plugins/local-runner/index.ts",
       "sha256": "a9fd4af3e9968e636354771dee7fced5467fa188a25a932ae2de5d035bb709ef"
@@ -552,11 +721,47 @@
       "author": "cospi",
       "category": "automation",
       "verified": "loopback",
-      "permissions": ["cron", "submit"],
+      "permissions": [
+        "cron",
+        "submit"
+      ],
       "requires_host": [],
       "min_core_version": "0.3.0",
       "file": "plugins/fn-distill/index.ts",
       "sha256": "c4f295164c05cab45a228f9fe29e9a91480b64aec063f69af3d3fa624f9f5f38"
+    },
+    {
+      "name": "webapp",
+      "version": "1.0.0",
+      "description": "内嵌 WebApp 路由/页面入口(与内核同生命周期的内置件,代码随主仓 packages/cli/builtin/;本条目=声明面统一:#75 manifest 能力声明/装载闸/市场元数据透传)。",
+      "author": "cospi",
+      "category": "channels",
+      "verified": "loopback",
+      "permissions": [
+        "channel",
+        "http"
+      ],
+      "requires_host": [],
+      "min_core_version": "0.4.4",
+      "manifest_version": 1,
+      "transport": "webhook",
+      "source": "builtin"
+    },
+    {
+      "name": "console",
+      "version": "1.0.0",
+      "description": "控制台输出面(内置件,代码随主仓 packages/cli/builtin/;声明面统一同 webapp,非 channel)。",
+      "author": "cospi",
+      "category": "productivity",
+      "verified": "loopback",
+      "permissions": [
+        "submit",
+        "events"
+      ],
+      "requires_host": [],
+      "min_core_version": "0.4.4",
+      "manifest_version": 1,
+      "source": "builtin"
     }
   ]
 }
