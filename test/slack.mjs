@@ -216,4 +216,64 @@ async function fire(payload, { ts, sig } = {}) {
   ok(!threw, "⑤onStop 不抛(句柄已清,无定时器/WS)");
 }
 
+
+// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡更新帧(chat.update)/ worker 报告并卡 / turn 错误态
+{
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const cardApi = makeApi({ secrets: [], env: { SLACK_BOT_TOKEN: BOT_TOKEN, SLACK_SIGNING_SECRET: SIGNING, COSPI_TOKEN: undefined } });
+  let failUpdate = false;
+  const { fetch: cf, calls: ccalls } = mockFetch(async (call) => {
+    if (call.url.includes("chat.postMessage")) return res(200, { ok: true, ts: "111.222" });
+    if (failUpdate) return res(500, { ok: false });
+    return res(200, { ok: true });
+  });
+  setup(cardApi.api, { fetch: cf });
+  const ch = cardApi.calls.channels[0];
+  await ch.sendCard("dm:C300", {
+    kind: "final",
+    body: "干完了",
+    sessionKey: "slack:dm:C300",
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = ccalls.find((c) => c.url.includes("chat.postMessage"))?.body ?? "";
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
+  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(chat.update 就地替换,不发散卡);更新失败→降级新消息
+  await ch.sendCard("dm:C300", { kind: "progress", body: "改主意了", sessionKey: "slack:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const edits = ccalls.filter((c) => c.url.includes("chat.update"));
+  ok(edits.length === 1 && edits[0].body.includes("改主意了") && edits[0].body.includes("111.222"), "⑦同 sessionKey 后续卡=chat.update 更新帧(ts 就地替换)");
+  ok(ccalls.filter((c) => c.url.includes("chat.postMessage")).length === 1, "⑦更新帧不发散卡(无第二条 postMessage)");
+  failUpdate = true;
+  await ch.sendCard("dm:C300", { kind: "progress", body: "降级新消息", sessionKey: "slack:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const degraded = ccalls.filter((c) => c.url.includes("chat.postMessage")).at(-1)?.body ?? "";
+  ok(ccalls.filter((c) => c.url.includes("chat.postMessage")).length === 2 && degraded.includes("降级新消息"), "⑦chat.update 失败→降级新消息(不吞错不失联)");
+  failUpdate = false;
+  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "slack:dm:C300", ok: true });
+  await settle();
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "slack:dm:C300", ok: true });
+  await settle();
+  const merged = ccalls.filter((c) => c.url.includes("chat.update")).at(-1)?.body ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("dm:C301", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "slack:dm:C301",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = ccalls.filter((c) => c.url.includes("chat.postMessage")).at(-1)?.body ?? "";
+  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+}
+
 finish();

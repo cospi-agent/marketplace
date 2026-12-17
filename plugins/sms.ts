@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginApi } from "@cospi/plugin";
+import type { ChannelCard, PluginApi } from "@cospi/plugin";
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
 type FetchLike = (
@@ -12,7 +12,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.4",
+  version: "1.0.5",
   env: [
     { name: "SMS_AUTH_TOKEN", scope: "private", required: true, secret: true, desc: "Twilio Auth Token(验签与 REST 鉴权)" },
     { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
@@ -184,6 +184,47 @@ export default function setup(api: PluginApi, config: SmsConfig): void {
     if (!r.ok) throw new Error(`sms Messages.json: HTTP ${r.status}`);
   }
 
+  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡语义
+  //  (同 (target,sessionKey) 后续卡=更新帧)。本平台(Twilio Messages REST 出站)无消息更新 API → 更新帧降级发新消息(不就地替换)。
+  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  const reportSections = new Map<string, string[]>();
+
+  function renderCard(card: ChannelCard): string {
+    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
+    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
+    if (card.body) lines.push(card.body);
+    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
+    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
+    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
+    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
+    return api.redact(lines.join("\n")).text;
+  }
+
+  /** 富卡片出站:渲染后经既有 send 投递;本平台无消息更新 API → live 卡更新帧降级=新消息(不就地替换)。失败抛错交渠道重试。 */
+  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
+    await send(target, renderCard(card));
+  }
+
+  function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
+    const prefix = "sms:";
+    const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
+    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    const sections = reportSections.get(ev.sessionKey) ?? [];
+    sections.push(ev.body);
+    reportSections.set(ev.sessionKey, sections);
+    if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
+    void sendCardTo(target, {
+      kind: ev.ok ? "final" : "error",
+      body: sections.join("\n\n"),
+      sessionKey: ev.sessionKey,
+      progressLines: [],
+      toolTrace: [],
+      ...(ev.error ? { error: ev.error } : {}),
+      footer: ev.ticketId,
+    }).catch((e) => api.log(`sms worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+  }
+
   const ingest = api.channel({
     name: "sms",
     resolveSender: (e) => {
@@ -196,6 +237,8 @@ export default function setup(api: PluginApi, config: SmsConfig): void {
     },
     capabilities: ["dm"],
     send,
+    sendCard: sendCardTo,
+    onWorkerReport,
   });
 
   // —— 幂等去重:MessageSid(Map ≤512,淘汰最早)——

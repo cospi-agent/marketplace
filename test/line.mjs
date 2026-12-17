@@ -209,4 +209,52 @@ state.identities = [{ provider: "line", external_id: "U1", person_id: "pU1" }];
   ok(!threw, "⑤onStop 不抛");
 }
 
+
+// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡(line 无更新 API=降级新消息)/ worker 报告并卡 / turn 错误态
+{
+  const cardApi = makeApi({ secrets: [], env: { LINE_CHANNEL_SECRET: CH_SECRET, LINE_CHANNEL_ACCESS_TOKEN: CH_ACCESS, COSPI_TOKEN: undefined } });
+  const { fetch: cf, calls: ccalls } = mockFetch(async () => res(200, {}));
+  setup(cardApi.api, { fetch: cf });
+  const ch = cardApi.calls.channels[0];
+  const msgs = () => ccalls.filter((c) => c.url.includes("/v2/bot/message/"));
+  await ch.sendCard("dm:U300", {
+    kind: "final",
+    body: "干完了",
+    sessionKey: "line:dm:U300",
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = msgs().at(-1)?.body ?? "";
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
+  // ⑦ live 卡:line 无消息更新面 → 降级新消息(整卡全量重发,不改旧消息)
+  await ch.sendCard("dm:U300", { kind: "progress", body: "改主意了", sessionKey: "line:dm:U300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  ok(msgs().length === 2 && msgs().at(-1).body.includes("改主意了"), "⑦line 无更新 API→同 sessionKey 后续卡降级新消息(整卡重发,不改旧消息)");
+  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(降级型=最后一张新消息含全部段,不散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "line:dm:U300", ok: true });
+  await delay(5);
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "line:dm:U300", ok: true });
+  await delay(5);
+  const merged = msgs().at(-1)?.body ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段(最后一张新消息含全部段)");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("dm:U301", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "line:dm:U301",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = msgs().at(-1)?.body ?? "";
+  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+}
+
 finish();

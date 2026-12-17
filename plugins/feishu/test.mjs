@@ -207,4 +207,61 @@ await send("oc1", `回复 ${SECRET}`);
   ok(sock.sent.length === before, "onStop → 心跳定时器清掉(不再发帧)");
 }
 
+// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡(既有出站函数无编辑面=降级新消息)/ worker 报告并卡 / turn 错误态
+{
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const { fetch: cf, calls: ccalls } = mockFetch((call) => {
+    if (call.url.endsWith("/callback/ws/endpoint")) return res(200, { code: 0, data: { URL: WS_URL, ClientConfig: { PingInterval: 120, ReconnectInterval: 120, ReconnectNonce: 0 } } });
+    if (call.url.endsWith("/tenant_access_token/internal")) return res(200, { code: 0, tenant_access_token: "tt-3", expire: 7200 });
+    return res(200, { code: 0, msg: "ok", data: {} });
+  });
+  const { factory: fw } = makeFakeWs();
+  const cardApi = makeApi({ secrets: [SECRET], env: { FEISHU_APP_ID: "aid", FEISHU_APP_SECRET: "asec", BRIDGE_AUTH: undefined } });
+  setup(cardApi.api, { fetch: cf, ws_factory: fw });
+  await flush();
+  const ch = cardApi.calls.channels[0];
+  const texts = () => ccalls.filter((c) => c.url.includes("/open-apis/im/v1/messages")).map((c) => JSON.parse(JSON.parse(c.body).content).text);
+  await ch.sendCard("oc-card", {
+    kind: "final",
+    body: `干完了 ${SECRET}`,
+    sessionKey: "feishu:oc-card",
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = texts().at(-1) ?? "";
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
+  ok(first.includes("[REDACTED]") && !first.includes(SECRET), "⑥整卡过 api.redact(零明文泄漏)");
+  // ⑦ live 卡:渲染文本交既有出站函数(发后不可编辑)→ 降级新消息(同 sessionKey 第二卡仍走出站,含新 body)
+  await ch.sendCard("oc-card", { kind: "progress", body: "改主意了", sessionKey: "feishu:oc-card", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  ok(texts().length === 2, "⑦同 sessionKey 第二卡=降级新消息(仍走出站,无更新面不静默丢卡)");
+  ok((texts().at(-1) ?? "").includes("改主意了"), "⑦第二卡含新 body");
+  // ⑧ worker 报告并卡:两份同 sessionKey → 降级型最后一张新消息含全部报告段(不散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "feishu:oc-card", ok: true });
+  await settle();
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "feishu:oc-card", ok: true });
+  await settle();
+  ok(texts().length === 4, "⑧两份报告各走出站一条(第一份不吞,降级型逐条投递)");
+  const merged = texts().at(-1) ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告:最后一张消息含全部两段");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("oc-err", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "feishu:oc-err",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = texts().at(-1) ?? "";
+  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+  ok(errCard.includes("⚠ StreamProviderError: boom"), "⑨错误行显式 kind: message(不静默)");
+}
 finish();

@@ -151,4 +151,55 @@ async function postInbound(handler, bodyObj, opts) {
   ok((await postInbound(handler, { sender: "u9", to: "t9" })).sent.status === 400, "映射后缺 message 仍 400");
 }
 
+// ⑥-⑨ issue#23 channel 契约(降级新消息型):结构化 toolTrace / live 卡更新帧也 POST(带累积段) / worker 报告并卡 / turn 错误态
+{
+  const { fetch: cf, calls: ccalls } = mockFetch(() => res(200, { ok: true }));
+  const cardApi = makeApi({ secrets: [], env: { BRIDGE_INBOUND_SECRET: SECRET, BRIDGE_OUTBOUND_URL: "https://im.example/out", BRIDGE_OUTBOUND_TOKEN: undefined } });
+  setup(cardApi.api, { name: "acme-im", fetch: cf });
+  const ch = cardApi.calls.channels[0];
+  const outTexts = () => ccalls.filter((c) => c.url === "https://im.example/out").map((c) => JSON.parse(c.body).text ?? "");
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const key = "acme-im:dm:t1";
+  await ch.sendCard("dm:t1", {
+    kind: "final",
+    body: "干完了",
+    sessionKey: key,
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = outTexts().at(-1) ?? "";
+  ok(first.includes("[任务完成]") && first.includes("tkt-1"), "⑥kind=final 头部 [任务完成]+footer");
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了"), "⑥正文/进度行不丢(工具行零丢失)");
+  // ⑦ live 卡更新帧(同 sessionKey)→ 企业 Webhook 无更新 API,降级=再 POST 一条新消息(仍出站,不就地替换)
+  const before = outTexts().length;
+  await ch.sendCard("dm:t1", { kind: "progress", body: "改主意了", sessionKey: key, progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const second = outTexts().at(-1) ?? "";
+  ok(outTexts().length === before + 1 && second.includes("改主意了") && !second.includes("干完了"), "⑦同 sessionKey 后续卡降级=第二条新消息(仍出站)");
+  // ⑧ worker 报告并卡:两份同 sessionKey → 最后一张含两段(不散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: key, ok: true });
+  await settle();
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: key, ok: true });
+  await settle();
+  const merged = outTexts().at(-1) ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段(最后一张含两段)");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("dm:t2", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "acme-im:dm:t2",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = outTexts().at(-1) ?? "";
+  ok(errCard.includes("[执行出错]") && errCard.includes("⚠ StreamProviderError: boom"), "⑨turn 错误态显式渲染(不空卡)");
+}
 finish();

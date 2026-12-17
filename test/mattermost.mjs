@@ -168,4 +168,63 @@ const base = { token: OUT_TOKEN, team_id: "t1", team_domain: "acme", user_name: 
   ok(!threw, "⑤onStop 不抛");
 }
 
+
+// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡更新帧(PUT /api/v4/posts/{id})/ worker 报告并卡 / turn 错误态
+{
+  const cardApi = makeApi({ secrets: [], env: { MM_BOT_TOKEN: BOT_TOKEN, MM_OUTGOING_TOKEN: undefined, COSPI_TOKEN: undefined } });
+  let failUpdate = false;
+  const { fetch: cf, calls: ccalls } = mockFetch(async (call) => {
+    if (call.method === "POST") return res(200, { id: "post9" });
+    if (failUpdate) return res(500, {});
+    return res(200, { id: "post9" });
+  });
+  setup(cardApi.api, { server_url: "https://mm.example.com/", fetch: cf });
+  const ch = cardApi.calls.channels[0];
+  await ch.sendCard("dm:C300", {
+    kind: "final",
+    body: "干完了",
+    sessionKey: "mattermost:dm:C300",
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = ccalls.find((c) => c.method === "POST")?.body ?? "";
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
+  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(PUT /api/v4/posts/{id} 整帖替换,不发散卡);更新失败→降级新消息
+  await ch.sendCard("dm:C300", { kind: "progress", body: "改主意了", sessionKey: "mattermost:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const edits = ccalls.filter((c) => c.method === "PUT");
+  ok(edits.length === 1 && edits[0].url === "https://mm.example.com/api/v4/posts/post9" && edits[0].body.includes("改主意了") && edits[0].body.includes("post9"), "⑦同 sessionKey 后续卡=PUT /api/v4/posts/{id} 更新帧(post_id 就地替换)");
+  ok(ccalls.filter((c) => c.method === "POST").length === 1, "⑦更新帧不发散卡(无第二条 create post)");
+  failUpdate = true;
+  await ch.sendCard("dm:C300", { kind: "progress", body: "降级新消息", sessionKey: "mattermost:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const posts = ccalls.filter((c) => c.method === "POST");
+  ok(posts.length === 2 && posts.at(-1).body.includes("降级新消息"), "⑦更新帧失败→降级新消息(不吞错不失联)");
+  failUpdate = false;
+  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "mattermost:dm:C300", ok: true });
+  await delay(5);
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "mattermost:dm:C300", ok: true });
+  await delay(5);
+  const merged = ccalls.filter((c) => c.method === "PUT").at(-1)?.body ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("dm:C301", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "mattermost:dm:C301",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = ccalls.filter((c) => c.method === "POST").at(-1)?.body ?? "";
+  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+}
+
 finish();

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginApi } from "@cospi/plugin";
+import type { ChannelCard, PluginApi } from "@cospi/plugin";
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
 type FetchLike = (
@@ -11,7 +11,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.4",
+  version: "1.0.5",
   env: [
     { name: "MM_BOT_TOKEN", scope: "private", required: false, secret: true, desc: "Bot 账号令牌(出站发帖用)" },
     { name: "MM_OUTGOING_TOKEN", scope: "private", required: false, secret: true, desc: "Outgoing Webhook 验签 token(未配一律 401)" },
@@ -183,6 +183,79 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
     if (!r.ok) throw new Error(`mattermost create post: HTTP ${r.status}`);
   }
 
+  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡
+  //  (同 (target,sessionKey) 后续卡=更新帧,PUT /api/v4/posts/{id} 整帖替换;更新失败/无句柄即降级新消息)。
+  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  const liveCards = new Map<string, { target: string; postId: string }>();
+  const reportSections = new Map<string, string[]>();
+
+  function renderCard(card: ChannelCard): string {
+    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
+    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
+    if (card.body) lines.push(card.body);
+    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
+    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
+    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
+    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
+    return api.redact(lines.join("\n")).text;
+  }
+
+  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
+    const at = target.indexOf(":");
+    const id = at > 0 ? target.slice(at + 1) : "";
+    if (!id) throw new Error(`mattermost: bad target "${target}" (want dm:<channel_id>|group:<channel_id>)`);
+    if (!botToken) throw new Error("mattermost: MM_BOT_TOKEN 未配置,无法出站");
+    const text = renderCard(card);
+    const key = card.sessionKey ?? target;
+    const prev = liveCards.get(key);
+    if (prev && prev.target === target) {
+      const r = await doFetch(`${serverUrl}/api/v4/posts/${encodeURIComponent(prev.postId)}`, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${botToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ id: prev.postId, message: text }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (r.ok) return; // 更新帧落定
+    }
+    const r = await doFetch(`${serverUrl}/api/v4/posts`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${botToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ channel_id: id, message: text }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!r.ok) throw new Error(`mattermost sendCard: HTTP ${r.status}`);
+    const raw: unknown = await r.json();
+    let postId: string | undefined;
+    if (raw && typeof raw === "object" && "id" in raw) {
+      const v: unknown = raw.id;
+      if (typeof v === "string" && v) postId = v;
+    }
+    if (postId !== undefined) {
+      liveCards.set(key, { target, postId });
+      if (liveCards.size > 256) liveCards.delete(liveCards.keys().next().value as string);
+    }
+  }
+
+  function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
+    const prefix = "mattermost:";
+    const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
+    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    const sections = reportSections.get(ev.sessionKey) ?? [];
+    sections.push(ev.body);
+    reportSections.set(ev.sessionKey, sections);
+    if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
+    void sendCardTo(target, {
+      kind: ev.ok ? "final" : "error",
+      body: sections.join("\n\n"),
+      sessionKey: ev.sessionKey,
+      progressLines: [],
+      toolTrace: [],
+      ...(ev.error ? { error: ev.error } : {}),
+      footer: ev.ticketId,
+    }).catch((e) => api.log(`mattermost worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+  }
+
   const ingest = api.channel({
     name: "mattermost",
     resolveSender: (e) => {
@@ -198,6 +271,8 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
     },
     capabilities: ["dm", "group"],
     send,
+    sendCard: sendCardTo,
+    onWorkerReport,
   });
 
   // —— 幂等去重:post_id 兜底 user|channel|timestamp|text(Map ≤512,淘汰最早)——

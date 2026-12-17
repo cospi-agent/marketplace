@@ -1,4 +1,4 @@
-import type { PluginApi } from "@cospi/plugin";
+import type { ChannelCard, PluginApi } from "@cospi/plugin";
 
 /**
  * 飞书渠道插件(自 cospi 5de9b5c 迁入):WebSocket 长连接(无需公网回调地址)。
@@ -45,7 +45,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.4",
+  version: "1.0.5",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
@@ -248,6 +248,64 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   /** chat_id -> latest inbound message_id, so replies thread under it. */
   const lastMsg = new Map<string, string>();
 
+  /** 出站:优先挂线程回复,失败回退 chat 发(send/sendCard 共用同一出站面;发后不可编辑)。 */
+  async function send(target: string, text: string): Promise<void> {
+    const tok = await getToken();
+    const content = JSON.stringify({ text: scrub(text).slice(0, 8000) });
+    const mid = lastMsg.get(target);
+    if (mid) {
+      try {
+        await post(`/open-apis/im/v1/messages/${mid}/reply`, tok, { msg_type: "text", content });
+        return;
+      } catch (e) {
+        console.error("feishu reply failed, falling back to chat send:", e);
+      }
+    }
+    await post(`/open-apis/im/v1/messages?receive_id_type=chat_id`, tok, { receive_id: target, msg_type: "text", content });
+  }
+
+  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡语义
+  //  (长连接桥接出站走 RemoteChannelAdapter 语义:渲染文本交既有出站函数,线程回复/直发均发后
+  //   不可编辑、无消息更新 API → 降级发新消息:同 (target,sessionKey) 后续卡=新消息承载最新卡面)。
+  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  const reportSections = new Map<string, string[]>();
+
+  function renderCard(card: ChannelCard): string {
+    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
+    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
+    if (card.body) lines.push(card.body);
+    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
+    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
+    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
+    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
+    return api.redact(lines.join("\n")).text;
+  }
+
+  /** 降级发新消息(无消息更新面):渲染卡面交既有出站函数,HTTP/业务码失败原样抛(投递未确认)。 */
+  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
+    await send(target, renderCard(card));
+  }
+
+  function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
+    const prefix = "feishu:";
+    const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
+    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    const sections = reportSections.get(ev.sessionKey) ?? [];
+    sections.push(ev.body);
+    reportSections.set(ev.sessionKey, sections);
+    if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
+    void sendCardTo(target, {
+      kind: ev.ok ? "final" : "error",
+      body: sections.join("\n\n"),
+      sessionKey: ev.sessionKey,
+      progressLines: [],
+      toolTrace: [],
+      ...(ev.error ? { error: ev.error } : {}),
+      footer: ev.ticketId,
+    }).catch((e) => api.log(`feishu worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+  }
+
   const ingest = api.channel({
     name: "feishu",
     resolveSender: (e) => {
@@ -255,20 +313,9 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
       const id = raw !== null && typeof raw === "object" && "open_id" in raw && typeof raw.open_id === "string" ? raw.open_id : undefined;
       return id ? { provider: "feishu", external_id: id } : null;
     },
-    async send(target, text) {
-      const tok = await getToken();
-      const content = JSON.stringify({ text: scrub(text).slice(0, 8000) });
-      const mid = lastMsg.get(target);
-      if (mid) {
-        try {
-          await post(`/open-apis/im/v1/messages/${mid}/reply`, tok, { msg_type: "text", content });
-          return;
-        } catch (e) {
-          console.error("feishu reply failed, falling back to chat send:", e);
-        }
-      }
-      await post(`/open-apis/im/v1/messages?receive_id_type=chat_id`, tok, { receive_id: target, msg_type: "text", content });
-    },
+    send,
+    sendCard: sendCardTo,
+    onWorkerReport,
   });
 
   /** REST 出站:非 2xx 或业务 code!=0 均视为失败(SDK 路径只在 HTTP 层抛错,市场侧收紧让回退语义真正生效)。 */

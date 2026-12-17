@@ -169,4 +169,65 @@ function act({ id, text, from = "29:user1", convId = "conv1", convType = "person
   ok(!threw, "⑤onStop 不抛");
 }
 
+
+// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡更新帧(Bot Framework activity update)/ worker 报告并卡 / turn 错误态
+{
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const cardApi = makeApi({ secrets: [], env: { TEAMS_APP_ID: "app-123", TEAMS_APP_PASSWORD: "pw-456", COSPI_TOKEN: undefined } });
+  let failUpdate = false;
+  const { fetch: cf, calls: ccalls } = mockFetch(async (call) => {
+    if (call.url.includes("/oauth2/v2.0/token")) return res(200, { access_token: "tok-1", expires_in: 3600 });
+    if (call.method === "POST" && call.url.includes("/activities")) return res(200, { id: "act9" });
+    if (failUpdate) return res(500, {});
+    return res(200, { id: "act9" });
+  });
+  setup(cardApi.api, { fetch: cf });
+  const ch = cardApi.calls.channels[0];
+  await ch.sendCard("dm:conv300", {
+    kind: "final",
+    body: "干完了",
+    sessionKey: "msteams:dm:conv300",
+    progressLines: ["ready: ok"],
+    toolTrace: [
+      { tool: "shell", ok: true, durationMs: 123 },
+      { tool: "web", ok: false, durationMs: null },
+    ],
+    footer: "tkt-1 · ready",
+  });
+  const first = ccalls.find((c) => c.method === "POST" && c.url.includes("/v3/conversations/conv300/activities"))?.body ?? "";
+  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
+  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
+  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
+  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(PUT activities/{activityId} 就地替换,不发散卡);更新失败→降级新消息
+  await ch.sendCard("dm:conv300", { kind: "progress", body: "改主意了", sessionKey: "msteams:dm:conv300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const edits = ccalls.filter((c) => c.method === "PUT");
+  ok(edits.length === 1 && edits[0].url.includes("/v3/conversations/conv300/activities/act9") && edits[0].body.includes("改主意了"), "⑦同 sessionKey 后续卡=Bot Framework activity update 更新帧(activity id 就地替换)");
+  ok(ccalls.filter((c) => c.method === "POST" && c.url.includes("/activities")).length === 1, "⑦更新帧不发散卡(无第二条 POST activity)");
+  failUpdate = true;
+  await ch.sendCard("dm:conv300", { kind: "progress", body: "降级新消息", sessionKey: "msteams:dm:conv300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  const posts = ccalls.filter((c) => c.method === "POST" && c.url.includes("/activities"));
+  ok(posts.length === 2 && posts.at(-1).body.includes("降级新消息"), "⑦更新帧失败→降级新消息(不吞错不失联)");
+  failUpdate = false;
+  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "msteams:dm:conv300", ok: true });
+  await settle();
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "msteams:dm:conv300", ok: true });
+  await settle();
+  const merged = ccalls.filter((c) => c.method === "PUT").at(-1)?.body ?? "";
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
+  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
+  await ch.sendCard("dm:conv301", {
+    kind: "error",
+    body: "执行出错(StreamProviderError): boom",
+    sessionKey: "msteams:dm:conv301",
+    progressLines: [],
+    toolTrace: [],
+    error: { kind: "StreamProviderError", message: "boom" },
+    footer: "tkt-2 · failed",
+  });
+  const errCard = ccalls.filter((c) => c.method === "POST" && c.url.includes("/activities")).at(-1)?.body ?? "";
+  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+}
+
 finish();
