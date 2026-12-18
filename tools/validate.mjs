@@ -320,6 +320,19 @@ for (const p of plugins) {
     const srcVersion = sourceManifestVersion(texts[0]);
     ok(srcVersion === p.version, `${tag}: 包内 manifest version 须与条目 version 逐字一致(${srcVersion ?? "缺"} vs ${p.version ?? "缺"})`);
     for (const x of fromSrc) ok(fileEnvUnion.get(p.file)?.has(x), `${tag}: 源码 manifest 声明须被该文件条目 env 覆盖(手装/市场同口径):${x}`);
+    // issue#128 渠道输出契约 v2(市场消费面硬门):api.channel({...}) def 必须——manifest_version: 2(装载闸读 def)、
+    // 单形态 send: sendOutput(OutputDoc|string)、无旧卡片中间形(sendCard/ChannelCard)、caps.formats 显式列真渲染得动的 format id、
+    // caps.stream 与 stream 实现一致(stream:true ⇔ 实现 streamDocs 并挂 stream: streamDocs)。旧契约在主仓装载期被显式跳过。
+    if (p.category === "channels") {
+      const channelBlock = /const ingest = api\.channel\(\{([\s\S]*?)\n  \}\);/.exec(texts[0])?.[1] ?? "";
+      ok(/\bmanifest_version\s*:\s*2\b/.test(channelBlock), `${tag}: 渠道输出契约 v2(api.channel def 声明 manifest_version: 2)`);
+      ok(!/\bsendCard\b|\bChannelCard\b/.test(texts[0]), `${tag}: 单形态 send,无旧卡片中间形(sendCard/ChannelCard)`);
+      ok(/\bsend\s*:\s*sendOutput\b/.test(channelBlock), `${tag}: api.channel 单形态 send 挂载(OutputDoc|string 渲染归渠道)`);
+      ok(/\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*\[[^\]]+\]/.test(channelBlock), `${tag}: caps.formats 显式列真渲染得动的 format id`);
+      const streamOn = /\bcaps\s*:\s*\{[^}]*\bstream\s*:\s*true\b/.test(channelBlock);
+      const streamImpl = /\bstream\s*:\s*streamDocs\b/.test(channelBlock) && /\basync function streamDocs\(/.test(texts[0]);
+      ok(streamOn === streamImpl, `${tag}: caps.stream 与 stream 实现一致(声明 ${streamOn},实现在位 ${streamImpl})`);
+    }
   }
 }
 

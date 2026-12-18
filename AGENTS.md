@@ -8,7 +8,8 @@
 - **两类合法插件布局**（不做迁移，兼容并存）：
   - 目录式：`plugins/<name>/index.ts` + `plugins/<name>/README.md` + `plugins/<name>/test.mjs`；
   - 平铺式：`plugins/<name>.ts` + `test/<name>.mjs`。
-- **渠道插件铁律**：只做验签、无状态身份翻译（`resolveSender` / `resolveTarget`）与消息投递（`ingest` / `send` / `sendCard`）；**禁止藏业务逻辑，禁止私调 LLM**。
+- **渠道插件铁律**：只做验签、无状态身份翻译（`resolveSender` / `resolveTarget`）与消息投递（`ingest` / `send` / `stream`）；**禁止藏业务逻辑，禁止绕开 ModelGW 自行调用模型**（插件面没有 `api.llm.call` 这类直连口，`api.model` 只有 `provide` 供给声明）。
+- **输出契约 v2（主仓 #128/#130/#131）**：投递是**单形态** `send(target, OutputDoc | string)`——`sendCard` 卡片中间形已删，仍带 `sendCard` 或不写 `manifest_version: 2` 的渠道在主仓装载期被显式跳过（fail-closed，不静默降级）；`stream?(target, snapshots, opts?)` 只吃**整份快照**，且必须 `stream` 方法 + `caps: { stream, formats, callbacks }` + `capabilities`（`dm`/`group`/`media`）四项齐备才启用，缺任一都退回整份 `send`。
 - **零外部凭据入仓**：配置示例一律使用 `"env:VAR"` 引用；外发内容经 `api.redact` 脱敏。
 
 ## 2. 索引与安全硬闸（`tools/validate.mjs`）

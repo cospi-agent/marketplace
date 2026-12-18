@@ -20,6 +20,7 @@ plugins/                  插件源，两类形态并存（校验门对两者都
                           · 目录式：  plugins/<name>/{index.ts, README.md, test.mjs}
 templates/plugin/         插件模板：plugin.ts + 测试骨架 + 上架指南
 tools/validate.mjs        索引校验门（名字/sha256/permissions/category/verified 枚举 + README 表格对账；CI 必跑）
+tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel def 声明面 + `stream`/`send` 降级；检出同级 cospi 时用真 `ChannelManager`，CI 必跑）
 ```
 
 ## 收录插件

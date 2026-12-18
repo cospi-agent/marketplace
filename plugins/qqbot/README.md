@@ -34,7 +34,7 @@ QQ 机器人渠道插件(官方 OpenAPI v2):网关 WebSocket 入站(私聊 C2C /
 ## 行为契约
 
 - **入站**:网关 Hello(op 11)→ 按官方节奏心跳 + Identify(token/intents/shard);READY 记 session(断线可 Resume)。`C2C_MESSAGE_CREATE` → target `c2c:<user_openid>`;`GROUP_AT_MESSAGE_CREATE` → target `group:<group_openid>`(剥 `<@!id>` 后入库);缺 group_openid 或剥完为空 → 丢弃。
-- **出站**:target 形态 `c2c:<openid>` / `group:<gid>`;1800 字切块。入站 60 分钟内=被动回复(挂 `msg_id`,`msg_seq` 同上下文递增,新入站重置);超窗转主动(不挂 `msg_id`,seq 从 1 起)。
+- **出站**:单形态 `send(target, OutputDoc | string)`(输出契约 v2:渲染归渠道自己,8 块词表 + 错误态显式);target 形态 `c2c:<openid>` / `group:<gid>`;1800 字切块。入站 60 分钟内=被动回复(挂 `msg_id`,`msg_seq` 同上下文递增,新入站重置);超窗转主动(不挂 `msg_id`,seq 从 1 起)。发后不可编辑 → 不实现 `stream`(`caps.stream=false`,核心降级整份 `send`)。
 - **token 缓存**:`expires_in` 内复用(提前 5 分钟重取);出站 401/403 → 弃缓存重取重试一次。
 - **网关生命周期**:op 7(重连指令)关连接走重连;op 9(Invalid Session)弃 token/session 重新鉴权;断线指数退避重连(1s→2s→…→60s);`onStop` 停心跳、关 ws、零悬空句柄。
 
@@ -58,8 +58,8 @@ const adapter: RemoteChannelAdapter = {
 ```
 
 - **出站契约(核心 → 桥接器)**:`POST endpointUrl`,鉴权头 `auth.header: auth.value`,体为信封
-  `{ target, text, card?, visibility, redacted }`——脱敏与群摘要在投递前已完成,桥接器拿不到未脱敏全文;
-  非 2xx 抛错交渠道重试,不静默吞。`card` 未实现 `sendCard` 时降级纯文本,零回归。
+  `{ target, text, scope, visibility, redacted, sessionKey?, degraded? }`——`text` 已由本地按 `OutputDocToText` 渲染/脱敏,
+  远端拿不到未脱敏全文与 `OutputDoc` 对象;非 2xx 抛错交渠道重试,不静默吞。
 - **入站契约(桥接器 → 核心)**:桥接器验签 + 无状态身份翻译(`resolveSender`)后调核心 ingest 面
   (`ChannelBus.ingest(adapterName, target, user, text, identity)`;本机装配即 `api.channel` 返回的 ingest 函数),
   对话回执经同一出站面回推;`im_notify` 幂等(同派遣不重发、失败释放 claim 重试)与同进程形态一致。

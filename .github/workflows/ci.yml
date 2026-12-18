@@ -12,3 +12,4 @@ jobs:
         with:
           node-version: 24
       - run: node tools/validate.mjs --fetch
+      - run: node tools/output-consume-test.mjs

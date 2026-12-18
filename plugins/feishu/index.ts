@@ -1,4 +1,4 @@
-import type { ChannelCard, PluginApi } from "@cospi/plugin";
+import type { OutputDoc, PluginApi } from "@cospi/plugin";
 
 /**
  * 飞书渠道插件(自 cospi 5de9b5c 迁入):WebSocket 长连接(无需公网回调地址)。
@@ -45,7 +45,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.5",
+  version: "1.0.6",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
@@ -248,8 +248,8 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   /** chat_id -> latest inbound message_id, so replies thread under it. */
   const lastMsg = new Map<string, string>();
 
-  /** 出站:优先挂线程回复,失败回退 chat 发(send/sendCard 共用同一出站面;发后不可编辑)。 */
-  async function send(target: string, text: string): Promise<void> {
+  /** 出站:优先挂线程回复,失败回退 chat 发(纯文本/整份文档渲染后共用同一出站面;发后不可编辑)。 */
+  async function deliverText(target: string, text: string): Promise<void> {
     const tok = await getToken();
     const content = JSON.stringify({ text: scrub(text).slice(0, 8000) });
     const mid = lastMsg.get(target);
@@ -264,57 +264,125 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
     await post(`/open-apis/im/v1/messages?receive_id_type=chat_id`, tok, { receive_id: target, msg_type: "text", content });
   }
 
-  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡语义
-  //  (长连接桥接出站走 RemoteChannelAdapter 语义:渲染文本交既有出站函数,线程回复/直发均发后
-  //   不可编辑、无消息更新 API → 降级发新消息:同 (target,sessionKey) 后续卡=新消息承载最新卡面)。
-  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
-  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  // —— 输出契约 v2(#128):一条消息=一张可寻址文档,单形态 send(OutputDoc|string);渲染归渠道自己 ——
+  //  线程回复/直发均发后不可编辑(无消息更新 API)→ 同 (target,sessionKey) 的后续快照=新消息承载最新整份文档;
+  //  worker 报告按 sessionKey 归户并入同一 live 文档(不散发);turn 错误态显式渲染不空文档;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。
   const reportSections = new Map<string, string[]>();
 
-  function renderCard(card: ChannelCard): string {
-    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
-    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
-    if (card.body) lines.push(card.body);
-    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
-    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
-    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
-    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
-    return api.redact(lines.join("\n")).text;
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
+  function renderDoc(doc: OutputDoc): string {
+    const parts: string[] = [];
+    for (const b of doc.blocks) {
+      switch (b.type) {
+        case "Text":
+          parts.push(b.text);
+          break;
+        case "Table": {
+          const lines: string[] = [];
+          if (b.caption) lines.push(b.caption);
+          lines.push(b.columns.join(" | "));
+          lines.push(b.columns.map(() => "---").join(" | "));
+          for (const r of b.rows) lines.push(r.join(" | "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "KeyValue": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const it of b.items) lines.push(`${it.label ?? it.key}: ${it.value}`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "ToolTrace":
+          parts.push(b.entries.map((e) => `${e.ok ? "✓" : "✗"} ${e.tool}${e.durationMs === null ? "" : ` (${e.durationMs}ms)`}`).join("\n"));
+          break;
+        case "FourLine":
+          parts.push([`卡点: ${b.lines.blocker}`, `已尝试: ${b.lines.tried}`, `推荐动作: ${b.lines.suggested}`, `需要你提供: ${b.lines.need}`].join("\n"));
+          break;
+        case "Approval": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          lines.push(b.text);
+          lines.push(b.actions.map((a) => `[${a.label}](${a.actionId})`).join(" / "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Form": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const f of b.fields) lines.push(`- ${f.label}${f.required ? "*" : ""}(${f.kind}${f.options?.length ? `: ${f.options.join("/")}` : ""})`);
+          lines.push(`[${b.submitLabel ?? "提交"}]`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Divider":
+          parts.push("———");
+          break;
+      }
+    }
+    if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    return api.redact(parts.join("\n\n")).text;
   }
 
-  /** 降级发新消息(无消息更新面):渲染卡面交既有出站函数,HTTP/业务码失败原样抛(投递未确认)。 */
-  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
-    await send(target, renderCard(card));
+  /** 整份文档出站:无编辑面 → 渲染后交 deliverText,HTTP/业务码失败原样抛(投递未确认)。 */
+  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
+    await deliverText(target, renderDoc(doc));
+  }
+
+  /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 渲染后发(核心已折叠+合并,这里不重造节流)。 */
+  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+    if (typeof output === "string") {
+      await deliverText(target, output);
+      return;
+    }
+    await deliverDoc(target, output);
+  }
+
+  /** 实时面(#128/#129,可选):只吃整份快照(核心已折叠+按节拍合并,这里不重造节流);发后不可编辑 → 渲染有变的快照各发一条新消息承载最新整份文档(同文跳过)。 */
+  async function streamDocs(target: string, snapshots: AsyncIterable<OutputDoc>): Promise<void> {
+    let prev = "";
+    for await (const doc of snapshots) {
+      const text = renderDoc(doc);
+      if (text === prev) continue;
+      prev = text;
+      await deliverText(target, text);
+    }
   }
 
   function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
     const prefix = "feishu:";
     const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
-    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    if (!target) return; // 无归属不派发=退回独立通知(宿主侧既有行为,不回归)
     const sections = reportSections.get(ev.sessionKey) ?? [];
     sections.push(ev.body);
     reportSections.set(ev.sessionKey, sections);
     if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
-    void sendCardTo(target, {
-      kind: ev.ok ? "final" : "error",
-      body: sections.join("\n\n"),
+    const doc: OutputDoc = {
+      version: 1,
+      format: "brief",
+      docId: `worker:${ev.ticketId}:${ev.assignmentId ?? "-"}`,
       sessionKey: ev.sessionKey,
-      progressLines: [],
-      toolTrace: [],
+      blocks: [{ type: "Text", id: "body", text: sections.join("\n\n") }],
+      final: true,
       ...(ev.error ? { error: ev.error } : {}),
-      footer: ev.ticketId,
-    }).catch((e) => api.log(`feishu worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+    };
+    void deliverDoc(target, doc).catch((e) => api.log(`feishu worker-report 投递失败: ${e instanceof Error ? e.message : e}`));
   }
 
   const ingest = api.channel({
     name: "feishu",
+    // issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string)+ stream 实时面(整份快照,发后不可编辑→新消息承载最新文档)+ caps 能力位。
+    manifest_version: 2,
     resolveSender: (e) => {
       const raw: unknown = e.raw;
       const id = raw !== null && typeof raw === "object" && "open_id" in raw && typeof raw.open_id === "string" ? raw.open_id : undefined;
       return id ? { provider: "feishu", external_id: id } : null;
     },
-    send,
-    sendCard: sendCardTo,
+    capabilities: ["dm", "group"],
+    send: sendOutput,
+    stream: streamDocs,
+    caps: { stream: true, formats: ["report", "approval", "brief"], callbacks: false },
     onWorkerReport,
   });
 

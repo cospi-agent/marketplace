@@ -73,7 +73,8 @@ Node(`config.mode=node`,从节点接本机 Runner):
    如 `local-runner`)。内核按拓扑序装载,被依赖方缺失/失败只连坐依赖方;**未安装本地 Runner 时不要声明该行**,
    此时远程 `fn.*` 一律 fail-closed 错误回执(绝不自建沙箱、绝不静默降级)。
 2. **provides 形状**:本机 Runner 插件导出 `provides(): RunnerProvider`,即 cospi#64 协议形状
-   (内核 `services` 键=插件**注册名**,见 cospi `plugin/index.ts:468`;本地 Runner 已按此接线,
+   (主仓同一形状的导出名是 `ExecProvider`/`RunnerCapability`(`packages/plugin/src/index.ts`),core 侧同形名 `RunnerLike`(`packages/core/src/functions.ts`);
+   内核 `PluginHost.services` 键=插件**注册名**,`api.deps` 按 `requires` 到这张表里取值;本地 Runner 已按此接线,
    如 `local-runner` 的 `provides()` 返回本体并附 `{kind:"worker", provider:"local"}` 标注):
 
    ```ts

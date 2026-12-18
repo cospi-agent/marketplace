@@ -191,54 +191,57 @@ function msgEvent({ name, text, sender = "users/100", space = "spaces/AAA", type
   ok(sent.status === 401 && bare.calls.ingest.length === 0, "GCAM_VERIFY_TOKEN 未供给 → 常量 token 不放行,401");
 }
 
-// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡(cards v1 更新面复杂=降级新消息)/ worker 报告并卡 / turn 错误态
+// ⑥-⑨ issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string) / 块词表渲染 / worker 报告并卡 / 错误态显式
 {
   const cardApi = makeApi({ secrets: [SECRET], env: { GCAM_VERIFY_TOKEN: "vtoken", COSPI_TOKEN: undefined } });
   const { fetch: cf, calls: ccalls } = mockFetch(async () => res(200, {}));
   setup(cardApi.api, { webhook_url: WEBHOOK, daemon_url: "http://127.0.0.1:3999", fetch: cf });
   const ch = cardApi.calls.channels[0];
   const texts = () => ccalls.filter((c) => c.url === WEBHOOK).map((c) => JSON.parse(c.body).text);
-  await ch.sendCard("dm:spaces/dm-XYZ", {
-    kind: "final",
-    body: `干完了 ${SECRET}`,
-    sessionKey: "googlechat:dm:spaces/dm-XYZ",
-    progressLines: ["ready: ok"],
-    toolTrace: [
-      { tool: "shell", ok: true, durationMs: 123 },
-      { tool: "web", ok: false, durationMs: null },
+  const key = "googlechat:dm:spaces/dm-XYZ";
+  ok(ch.manifest_version === 2 && typeof ch.send === "function" && Object.keys(ch).every((k) => ["name", "manifest_version", "resolveSender", "resolveTarget", "capabilities", "send", "stream", "caps", "onWorkerReport"].includes(k)), "⑥渠道输出契约 v2:manifest_version=2 + 单形态 send(仅 v2 声明面键)");
+  ok(ch.caps?.stream === false && ch.caps?.formats?.join(",") === "report,approval,brief" && ch.caps?.callbacks === false, `⑥caps 能力位显式声明:${JSON.stringify(ch.caps)}`);
+  await ch.send("dm:spaces/dm-XYZ", {
+    version: 1,
+    format: "report",
+    docId: "d1",
+    sessionKey: key,
+    final: true,
+    blocks: [
+      { type: "Text", id: "body", text: `干完了 ${SECRET}` },
+      { type: "KeyValue", id: "kv", items: [{ key: "状态", value: "ready" }] },
+      { type: "ToolTrace", id: "tt", entries: [{ tool: "shell", ok: true, durationMs: 123 }, { tool: "web", ok: false, durationMs: null }] },
     ],
-    footer: "tkt-1 · ready",
-  });
+  }, { sessionKey: key });
   const first = texts().at(-1) ?? "";
-  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
-  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
-  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
-  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
-  ok(first.includes("[REDACTED]") && !first.includes(SECRET), "⑥整卡过 api.redact(零明文泄漏)");
-  // ⑦ live 卡:incoming webhook 无编辑面 → 降级新消息(同 sessionKey 第二卡仍走出站,含新 body)
-  await ch.sendCard("dm:spaces/dm-XYZ", { kind: "progress", body: "改主意了", sessionKey: "googlechat:dm:spaces/dm-XYZ", progressLines: [], toolTrace: [], footer: "tkt-1" });
-  ok(texts().length === 2, "⑦同 sessionKey 第二卡=降级新消息(仍走出站,无更新面不静默丢卡)");
-  ok((texts().at(-1) ?? "").includes("改主意了"), "⑦第二卡含新 body");
-  // ⑧ worker 报告并卡:两份同 sessionKey → 降级型最后一张新消息含全部报告段(不散卡)
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "googlechat:dm:spaces/dm-XYZ", ok: true });
+  ok(first.includes("✓ shell (123ms)"), "⑥ToolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web") && !first.includes("(0ms)") && !/✗ web \d/.test(first), "⑥ToolTrace 失败行渲染且 durationMs=null 不伪 0");
+  ok(first.includes("干完了") && first.includes("状态: ready"), "⑥OutputDoc 块渲染:Text + KeyValue");
+  ok(first.includes("[REDACTED]") && !first.includes(SECRET), "⑥整份文档过 api.redact(零明文泄漏)");
+  // ⑦ incoming webhook 无编辑面 → 同 sessionKey 后续快照=新消息承载整份文档
+  await ch.send("dm:spaces/dm-XYZ", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "改主意了" }] }, { sessionKey: key });
+  ok(texts().length === 2, "⑦同 sessionKey 后续快照=新消息承载整份文档(无编辑面仍出站)");
+  ok((texts().at(-1) ?? "").includes("改主意了"), "⑦第二份文档含新正文");
+  // ⑧ worker 报告并卡:两份同 sessionKey → 最后一次新消息含全部报告段
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: key, ok: true });
   await delay(5);
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "googlechat:dm:spaces/dm-XYZ", ok: true });
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: key, ok: true });
   await delay(5);
-  ok(texts().length === 4, "⑧两份报告各走出站一条(第一份不吞,降级型逐条投递)");
+  ok(texts().length === 4, "⑧两份报告各走出站一条(第一份不吞,无编辑面逐条投递)");
   const merged = texts().at(-1) ?? "";
   ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告:最后一张消息含全部两段");
-  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
-  await ch.sendCard("dm:spaces/AAA", {
-    kind: "error",
-    body: "执行出错(StreamProviderError): boom",
+  // ⑨ 错误态:doc.error 显式渲染(不空文档)
+  await ch.send("dm:spaces/AAA", {
+    version: 1,
+    format: "brief",
+    docId: "d2",
     sessionKey: "googlechat:dm:spaces/AAA",
-    progressLines: [],
-    toolTrace: [],
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "执行出错(StreamProviderError): boom" }],
     error: { kind: "StreamProviderError", message: "boom" },
-    footer: "tkt-2 · failed",
   });
-  const errCard = texts().at(-1) ?? "";
-  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
-  ok(errCard.includes("⚠ StreamProviderError: boom"), "⑨错误行显式 kind: message(不静默)");
+  const errDoc = texts().at(-1) ?? "";
+  ok(errDoc.includes("执行出错") && errDoc.includes("StreamProviderError") && errDoc.includes("boom"), "⑨错误态显式渲染(不空文档)");
+  ok(errDoc.includes("错误(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
 }
 finish();

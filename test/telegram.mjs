@@ -214,51 +214,60 @@ state.identities = [{ provider: "telegram", external_id: "100", person_id: "p100
   ok(!threw, "⑤webhook 实例 onStop 不抛");
 }
 
-// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡更新帧 / worker 报告并卡 / turn 错误态
+// ⑥-⑨ issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string) / 同会话整份替换(editMessageText) / worker 报告并卡 / 错误态
 {
   const cardApi = makeApi({ secrets: [], env: { TELEGRAM_BOT_TOKEN: BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET: undefined, COSPI_TOKEN: undefined } });
   const { fetch: cf, calls: ccalls } = mockFetch(async () => res(200, { ok: true, result: { message_id: 42 } }));
   setup(cardApi.api, { mode: "webhook", fetch: cf });
   const ch = cardApi.calls.channels[0];
-  await ch.sendCard("dm:300", {
-    kind: "final",
-    body: "干完了",
-    sessionKey: "telegram:dm:300",
-    progressLines: ["ready: ok"],
-    toolTrace: [
-      { tool: "shell", ok: true, durationMs: 123 },
-      { tool: "web", ok: false, durationMs: null },
+  const key = "telegram:dm:300";
+  ok(ch.manifest_version === 2 && typeof ch.send === "function" && Object.keys(ch).every((k) => ["name", "manifest_version", "resolveSender", "resolveTarget", "capabilities", "send", "stream", "caps", "onWorkerReport"].includes(k)), "⑥渠道输出契约 v2:manifest_version=2 + 单形态 send(仅 v2 声明面键)");
+  ok(ch.caps?.stream === true && ch.caps?.formats?.join(",") === "report,approval,brief" && ch.caps?.callbacks === false && typeof ch.stream === "function", `⑥caps 能力位显式声明 + stream 实现在位:${JSON.stringify(ch.caps)}`);
+  await ch.send("dm:300", {
+    version: 1,
+    format: "report",
+    docId: "d1",
+    sessionKey: key,
+    final: true,
+    blocks: [
+      { type: "Text", id: "body", text: "干完了" },
+      { type: "KeyValue", id: "kv", items: [{ key: "状态", value: "ready" }] },
+      { type: "ToolTrace", id: "tt", entries: [{ tool: "shell", ok: true, durationMs: 123 }, { tool: "web", ok: false, durationMs: null }] },
     ],
-    footer: "tkt-1 · ready",
-  });
+  }, { sessionKey: key });
   const first = ccalls.find((c) => c.url.includes("sendMessage"))?.body ?? "";
-  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
-  ok(first.includes("✗ web\"") || first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
-  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
-  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
-  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(editMessageText 就地替换,不发散卡)
-  await ch.sendCard("dm:300", { kind: "progress", body: "改主意了", sessionKey: "telegram:dm:300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  ok(first.includes("✓ shell (123ms)"), "⑥ToolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web") && !first.includes("(0ms)") && !/✗ web \d/.test(first), "⑥ToolTrace 失败行渲染且 durationMs=null 不伪 0");
+  ok(first.includes("干完了") && first.includes("状态: ready"), "⑥OutputDoc 块渲染:Text + KeyValue");
+  // ⑦ 同 (target,sessionKey) 后续快照=整份替换(editMessageText 就地替换,不发散卡)
+  await ch.send("dm:300", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "改主意了" }] }, { sessionKey: key });
   const edits = ccalls.filter((c) => c.url.includes("editMessageText"));
-  ok(edits.length === 1 && edits[0].body.includes("改主意了") && edits[0].body.includes("42"), "⑦同 sessionKey 后续卡=live 卡更新帧(message_id 就地替换)");
-  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "telegram:dm:300", ok: true });
+  ok(edits.length === 1 && edits[0].body.includes("改主意了") && edits[0].body.includes("42"), "⑦同 sessionKey 后续快照=editMessageText 整份替换(message_id 就地替换)");
+  // ⑧ worker 报告并卡:两份同 sessionKey → 整份替换含两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: key, ok: true });
   await delay(5);
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "telegram:dm:300", ok: true });
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: key, ok: true });
   await delay(5);
   const merged = ccalls.filter((c) => c.url.includes("editMessageText")).at(-1)?.body ?? "";
-  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
-  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
-  await ch.sendCard("dm:301", {
-    kind: "error",
-    body: "执行出错(StreamProviderError): boom",
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并入同一 live 文档(整份替换含两段)");
+  // ⑨ 错误态:doc.error 显式渲染(不空文档)
+  await ch.send("dm:301", {
+    version: 1,
+    format: "brief",
+    docId: "d2",
     sessionKey: "telegram:dm:301",
-    progressLines: [],
-    toolTrace: [],
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "执行出错(StreamProviderError): boom" }],
     error: { kind: "StreamProviderError", message: "boom" },
-    footer: "tkt-2 · failed",
   });
-  const errCard = ccalls.filter((c) => c.url.includes("sendMessage")).at(-1)?.body ?? "";
-  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+  const errDoc = ccalls.filter((c) => c.url.includes("sendMessage")).at(-1)?.body ?? "";
+  ok(errDoc.includes("执行出错") && errDoc.includes("错误(StreamProviderError): boom"), "⑨错误态显式渲染(kind: message,不空不静默)");
+  // ⑩ stream 实时面:整份快照逐个 upsert 到同一消息(不逐 delta)
+  const editBefore = ccalls.filter((c) => c.url.includes("editMessageText")).length;
+  const snap = (text) => ({ version: 1, format: "report", docId: "live1", sessionKey: key, blocks: [{ type: "Text", id: "body", text }], final: false });
+  await ch.stream("dm:300", (async function* () { yield snap("流1"); yield snap("流2"); })(), { sessionKey: key });
+  const streamedEdits = ccalls.filter((c) => c.url.includes("editMessageText"));
+  ok(streamedEdits.length === editBefore + 2 && streamedEdits.at(-1).body.includes("流2"), "⑩stream 整份快照逐个 upsert 到同一消息");
 }
 
 // polling 模式:长轮询 + onStop 后循环退出

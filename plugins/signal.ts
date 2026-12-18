@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ChannelCard, PluginApi } from "@cospi/plugin";
+import type { OutputDoc, PluginApi } from "@cospi/plugin";
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类(只用于 daemon 认领面)。 */
 type FetchLike = (
@@ -24,7 +24,7 @@ type SpawnLike = (command: string, args: string[]) => ChildLike;
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.5",
+  version: "1.0.6",
   env: [
     { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
   ],
@@ -229,7 +229,7 @@ export default function setup(api: PluginApi, config: SignalConfig): void {
   }
 
   /** 出站:JSON-RPC send(dm: recipient 数组;group: groupId),文本经 api.redact;失败抛错。 */
-  async function send(target: string, text: string): Promise<void> {
+  async function deliverText(target: string, text: string): Promise<void> {
     const at = target.indexOf(":");
     const kind = at > 0 ? target.slice(0, at) : "";
     const id = at > 0 ? target.slice(at + 1) : "";
@@ -246,20 +246,73 @@ export default function setup(api: PluginApi, config: SignalConfig): void {
   //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
   const reportSections = new Map<string, string[]>();
 
-  function renderCard(card: ChannelCard): string {
-    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
-    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
-    if (card.body) lines.push(card.body);
-    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
-    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
-    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
-    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
-    return api.redact(lines.join("\n")).text;
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默(渲染归渠道自己)。 */
+  function renderDoc(doc: OutputDoc): string {
+    const parts: string[] = [];
+    for (const b of doc.blocks) {
+      switch (b.type) {
+        case "Text":
+          parts.push(b.text);
+          break;
+        case "Table": {
+          const lines: string[] = [];
+          if (b.caption) lines.push(b.caption);
+          lines.push(b.columns.join(" | "));
+          lines.push(b.columns.map(() => "---").join(" | "));
+          for (const r of b.rows) lines.push(r.join(" | "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "KeyValue": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const it of b.items) lines.push(`${it.label ?? it.key}: ${it.value}`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "ToolTrace":
+          parts.push(b.entries.map((e) => `${e.ok ? "✓" : "✗"} ${e.tool}${e.durationMs === null ? "" : ` (${e.durationMs}ms)`}`).join("\n"));
+          break;
+        case "FourLine":
+          parts.push([`卡点: ${b.lines.blocker}`, `已尝试: ${b.lines.tried}`, `推荐动作: ${b.lines.suggested}`, `需要你提供: ${b.lines.need}`].join("\n"));
+          break;
+        case "Approval": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          lines.push(b.text);
+          lines.push(b.actions.map((a) => `[${a.label}](${a.actionId})`).join(" / "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Form": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const f of b.fields) lines.push(`- ${f.label}${f.required ? "*" : ""}(${f.kind}${f.options?.length ? `: ${f.options.join("/")}` : ""})`);
+          lines.push(`[${b.submitLabel ?? "提交"}]`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Divider":
+          parts.push("———");
+          break;
+      }
+    }
+    if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    return api.redact(parts.join("\n\n")).text;
   }
 
-  /** 富卡片出站:渲染后经既有 send 投递;本平台无消息更新 API → live 卡更新帧降级=新消息(不就地替换)。失败抛错交渠道重试。 */
-  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
-    await send(target, renderCard(card));
+  /** 整份文档出站:本平台无消息编辑面 → 渲染后发新消息(不就地替换)。失败抛错交渠道重试。 */
+  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
+    await deliverText(target, renderDoc(doc));
+  }
+
+  /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 渲染后发(核心已折叠+合并,这里不重造节流)。 */
+  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+    if (typeof output === "string") {
+      await deliverText(target, output);
+      return;
+    }
+    await deliverDoc(target, output);
   }
 
   function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
@@ -270,19 +323,22 @@ export default function setup(api: PluginApi, config: SignalConfig): void {
     sections.push(ev.body);
     reportSections.set(ev.sessionKey, sections);
     if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
-    void sendCardTo(target, {
-      kind: ev.ok ? "final" : "error",
-      body: sections.join("\n\n"),
+    const doc: OutputDoc = {
+      version: 1,
+      format: "brief",
+      docId: `worker:${ev.ticketId}:${ev.assignmentId ?? "-"}`,
       sessionKey: ev.sessionKey,
-      progressLines: [],
-      toolTrace: [],
+      blocks: [{ type: "Text", id: "body", text: sections.join("\n\n") }],
+      final: true,
       ...(ev.error ? { error: ev.error } : {}),
-      footer: ev.ticketId,
-    }).catch((e) => api.log(`signal worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+    };
+    void deliverDoc(target, doc).catch((e) => api.log(`signal worker-report 投递失败: ${e instanceof Error ? e.message : e}`));
   }
 
   const ingest = api.channel({
     name: "signal",
+    // issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string)+ caps 能力位;无消息编辑面 → 不实现 stream(核心降级整份 send)。
+    manifest_version: 2,
     resolveSender: (e) => {
       const env = (e.raw as { envelope?: SignalEnvelope } | undefined)?.envelope;
       const id = senderOf(env);
@@ -293,8 +349,9 @@ export default function setup(api: PluginApi, config: SignalConfig): void {
       return { kind: (at > 0 ? t.slice(0, at) : "") === "group" ? ("group" as const) : ("dm" as const), id: t.slice(at + 1) };
     },
     capabilities: ["dm", "group"],
-    send,
-    sendCard: sendCardTo,
+    // 无消息编辑面(signal-cli 无消息更新面)→ 不实现 stream;整份文档按纯文本 send 降级。
+    send: sendOutput,
+    caps: { stream: false, formats: ["report", "approval", "brief"], callbacks: false },
     onWorkerReport,
   });
 
@@ -316,7 +373,7 @@ export default function setup(api: PluginApi, config: SignalConfig): void {
     if (!isGroup) {
       const deny = await gate("signal", externalId);
       if (deny) {
-        await send(target, deny).catch((e) => api.log(`signal 拒绝话术发送失败: ${e instanceof Error ? e.message : e}`));
+        await deliverText(target, deny).catch((e) => api.log(`signal 拒绝话术发送失败: ${e instanceof Error ? e.message : e}`));
         return;
       }
     } else {

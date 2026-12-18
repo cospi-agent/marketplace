@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { ChannelCard, PluginApi } from "@cospi/plugin";
+import type { OutputDoc, PluginApi } from "@cospi/plugin";
 
 /**
  * custom-channel-bridge —— 企业自有渠道标准化桥接(issue #2 团队向治理)。
@@ -45,7 +45,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.5",
+  version: "1.0.6",
   env: [
     { name: "BRIDGE_INBOUND_SECRET", scope: "private", required: true, secret: true, desc: "入站 HMAC 验签密钥(inbound_secret)" },
     { name: "BRIDGE_OUTBOUND_URL", scope: "private", required: true, secret: true, desc: "出站投递地址(outbound_url,泄露即等于投递权)" },
@@ -84,7 +84,7 @@ export default function setup(api: PluginApi, config: ChannelBridgeConfig): void
   api.onStop(() => shutdown.abort());
 
   /** 出站:把回复投递回企业 Webhook;失败 throw 交渠道重试。 */
-  async function send(target: string, text: string): Promise<void> {
+  async function deliverText(target: string, text: string): Promise<void> {
     const out: Record<string, string> = { target, text: api.redact(text).text };
     if (outboundToken) out.authorization = `Bearer ${outboundToken}`;
     const res = await doFetch(outboundUrl, {
@@ -97,56 +97,111 @@ export default function setup(api: PluginApi, config: ChannelBridgeConfig): void
     api.log(`custom-channel-bridge: 已投递 ${target}`);
   }
 
-  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡语义
-  //  (同 (target,sessionKey) 后续卡=更新帧)。出站回调企业 Webhook:sendCard 渲染后 POST;企业 Webhook 无
-  //  消息更新 API → live 卡更新帧(同 sessionKey)也 POST(带累积段)=降级发新消息(不就地替换)。
-  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
-  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  // —— 输出契约 v2(issue#128):单形态 send(OutputDoc|string),渲染归渠道自己 ——
+  //  出站回调企业 Webhook(无消息编辑面):OutputDoc 渲染后 POST,每个整份文档=一条新消息(不就地替换);
+  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告并入同一 live 文档);错误态显式渲染不空卡;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。
   const reportSections = new Map<string, string[]>();
 
-  function renderCard(card: ChannelCard): string {
-    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
-    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
-    if (card.body) lines.push(card.body);
-    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
-    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
-    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
-    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
-    return api.redact(lines.join("\n")).text;
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
+  function renderDoc(doc: OutputDoc): string {
+    const parts: string[] = [];
+    for (const b of doc.blocks) {
+      switch (b.type) {
+        case "Text":
+          parts.push(b.text);
+          break;
+        case "Table": {
+          const lines: string[] = [];
+          if (b.caption) lines.push(b.caption);
+          lines.push(b.columns.join(" | "));
+          lines.push(b.columns.map(() => "---").join(" | "));
+          for (const row of b.rows) lines.push(row.join(" | "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "KeyValue": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const it of b.items) lines.push(`${it.label ?? it.key}: ${it.value}`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "ToolTrace":
+          parts.push(b.entries.map((e) => `${e.ok ? "✓" : "✗"} ${e.tool}${e.durationMs === null ? "" : ` (${e.durationMs}ms)`}`).join("\n"));
+          break;
+        case "FourLine":
+          parts.push([`卡点: ${b.lines.blocker}`, `已尝试: ${b.lines.tried}`, `推荐动作: ${b.lines.suggested}`, `需要你提供: ${b.lines.need}`].join("\n"));
+          break;
+        case "Approval": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          lines.push(b.text);
+          lines.push(b.actions.map((a) => `[${a.label}](${a.actionId})`).join(" / "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Form": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const f of b.fields) lines.push(`- ${f.label}${f.required ? "*" : ""}(${f.kind}${f.options?.length ? `: ${f.options.join("/")}` : ""})`);
+          lines.push(`[${b.submitLabel ?? "提交"}]`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Divider":
+          parts.push("———");
+          break;
+      }
+    }
+    if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    return api.redact(parts.join("\n\n")).text;
   }
 
-  /** 富卡片出站:渲染后经既有 send 投递回企业 Webhook;企业 Webhook 无消息更新 API → live 卡更新帧降级=新消息(不就地替换)。失败抛错交渠道重试。 */
-  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
-    await send(target, renderCard(card));
+  /** 整份文档出站:无消息编辑面 → 渲染后发新消息(失败抛错交渠道重试)。 */
+  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
+    await deliverText(target, renderDoc(doc));
+  }
+
+  /** api.channel 单形态 send:纯文本直发;OutputDoc 走 deliverDoc。 */
+  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+    if (typeof output === "string") {
+      await deliverText(target, output);
+      return;
+    }
+    await deliverDoc(target, output);
   }
 
   function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
     const prefix = `${config.name}:`;
     const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
-    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    if (!target) return; // 无归属不派发=退回独立通知(宿主侧既有行为,不回归)
     const sections = reportSections.get(ev.sessionKey) ?? [];
     sections.push(ev.body);
     reportSections.set(ev.sessionKey, sections);
     if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
-    void sendCardTo(target, {
-      kind: ev.ok ? "final" : "error",
-      body: sections.join("\n\n"),
+    const doc: OutputDoc = {
+      version: 1,
+      format: "brief",
+      docId: `worker:${ev.ticketId}:${ev.assignmentId ?? "-"}`,
       sessionKey: ev.sessionKey,
-      progressLines: [],
-      toolTrace: [],
+      blocks: [{ type: "Text", id: "body", text: sections.join("\n\n") }],
+      final: true,
       ...(ev.error ? { error: ev.error } : {}),
-      footer: ev.ticketId,
-    }).catch((e) => api.log(`custom-channel-bridge(${config.name}) worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+    };
+    void deliverDoc(target, doc).catch((e) => api.log(`custom-channel-bridge(${config.name}) worker-report 投递失败: ${e instanceof Error ? e.message : e}`));
   }
 
   const ingest = api.channel({
     name: config.name,
+    // issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string)+ caps 能力位;本平台无消息编辑面 → 不实现 stream(核心降级整份 send)。
+    manifest_version: 2,
     resolveSender: (e) => ({ provider: config.name, external_id: e.user }),
     resolveTarget: (t) => (t.startsWith("group:") ? { kind: "group", id: t.slice(6) } : { kind: "dm", id: t.replace(/^dm:/, "") }),
-    send,
-    sendCard: sendCardTo,
-    onWorkerReport,
     capabilities: ["dm", "group"],
+    send: sendOutput,
+    caps: { stream: false, formats: ["report", "approval", "brief"], callbacks: false },
+    onWorkerReport,
   });
 
   const sendJson = (

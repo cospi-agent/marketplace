@@ -220,7 +220,7 @@ await delay(5);
 }
 
 
-// ⑥-⑨ issue#23 channel 契约:结构化 toolTrace / live 卡更新帧(PATCH message)/ worker 报告并卡 / turn 错误态
+// ⑥-⑨ issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string) / 同会话整份替换(PATCH) / worker 报告并卡 / 错误态
 {
   const cardApi = makeApi({ secrets: [], env: { DISCORD_BOT_TOKEN: BOT_TOKEN, DISCORD_PUBLIC_KEY: undefined, COSPI_TOKEN: undefined } });
   let failUpdate = false;
@@ -234,51 +234,60 @@ await delay(5);
     fetch: cf,
   });
   const ch = cardApi.calls.channels[0];
-  await ch.sendCard("dm:C300", {
-    kind: "final",
-    body: "干完了",
-    sessionKey: "discord:dm:C300",
-    progressLines: ["ready: ok"],
-    toolTrace: [
-      { tool: "shell", ok: true, durationMs: 123 },
-      { tool: "web", ok: false, durationMs: null },
+  const key = "discord:dm:C300";
+  ok(ch.manifest_version === 2 && typeof ch.send === "function" && Object.keys(ch).every((k) => ["name", "manifest_version", "resolveSender", "resolveTarget", "capabilities", "send", "stream", "caps", "onWorkerReport"].includes(k)), "⑥渠道输出契约 v2:manifest_version=2 + 单形态 send(仅 v2 声明面键)");
+  ok(ch.caps?.stream === true && ch.caps?.formats?.join(",") === "report,approval,brief" && ch.caps?.callbacks === false && typeof ch.stream === "function", `⑥caps 能力位显式声明 + stream 实现在位:${JSON.stringify(ch.caps)}`);
+  await ch.send("dm:C300", {
+    version: 1,
+    format: "report",
+    docId: "d1",
+    sessionKey: key,
+    final: true,
+    blocks: [
+      { type: "Text", id: "body", text: "干完了" },
+      { type: "KeyValue", id: "kv", items: [{ key: "状态", value: "ready" }] },
+      { type: "ToolTrace", id: "tt", entries: [{ tool: "shell", ok: true, durationMs: 123 }, { tool: "web", ok: false, durationMs: null }] },
     ],
-    footer: "tkt-1 · ready",
-  });
+  }, { sessionKey: key });
   const first = ccalls.find((c) => c.method === "POST" && c.url.includes("/channels/C300/messages"))?.body ?? "";
-  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
-  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
-  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
-  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
-  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(PATCH /channels/{cid}/messages/{mid} 就地替换,不发散卡);更新失败→降级新消息
-  await ch.sendCard("dm:C300", { kind: "progress", body: "改主意了", sessionKey: "discord:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  ok(first.includes("✓ shell (123ms)"), "⑥ToolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web") && !first.includes("(0ms)") && !/✗ web \d/.test(first), "⑥ToolTrace 失败行渲染且 durationMs=null 不伪 0");
+  ok(first.includes("干完了") && first.includes("状态: ready"), "⑥OutputDoc 块渲染:Text + KeyValue");
+  // ⑦ 同 (target,sessionKey) 后续快照=整份替换(PATCH /channels/{cid}/messages/{mid} 就地替换,不发散卡);更新失败→降级新消息
+  await ch.send("dm:C300", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "改主意了" }] }, { sessionKey: key });
   const edits = ccalls.filter((c) => c.method === "PATCH");
-  ok(edits.length === 1 && edits[0].url.includes("/channels/C300/messages/777") && edits[0].body.includes("改主意了"), "⑦同 sessionKey 后续卡=PATCH message 更新帧(message_id 就地替换)");
-  ok(ccalls.filter((c) => c.method === "POST" && c.url.includes("/messages")).length === 1, "⑦更新帧不发散卡(无第二条 POST message)");
+  ok(edits.length === 1 && edits[0].url.includes("/channels/C300/messages/777") && edits[0].body.includes("改主意了"), "⑦同 sessionKey 后续快照=PATCH 整份替换(message_id 就地替换)");
+  ok(ccalls.filter((c) => c.method === "POST" && c.url.includes("/messages")).length === 1, "⑦整份替换不散发卡(无第二条 POST message)");
   failUpdate = true;
-  await ch.sendCard("dm:C300", { kind: "progress", body: "降级新消息", sessionKey: "discord:dm:C300", progressLines: [], toolTrace: [], footer: "tkt-1" });
+  await ch.send("dm:C300", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "降级新消息" }] }, { sessionKey: key });
   const posts = ccalls.filter((c) => c.method === "POST" && c.url.includes("/messages"));
-  ok(posts.length === 2 && posts.at(-1).body.includes("降级新消息"), "⑦更新帧失败→降级新消息(不吞错不失联)");
+  ok(posts.length === 2 && posts.at(-1).body.includes("降级新消息"), "⑦更新失败→降级新消息(不吞错不失联)");
   failUpdate = false;
-  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "discord:dm:C300", ok: true });
+  // ⑧ worker 报告并卡:两份同 sessionKey → 整份替换含两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: key, ok: true });
   await delay(5);
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "discord:dm:C300", ok: true });
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: key, ok: true });
   await delay(5);
   const merged = ccalls.filter((c) => c.method === "PATCH").at(-1)?.body ?? "";
-  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
-  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
-  await ch.sendCard("dm:C301", {
-    kind: "error",
-    body: "执行出错(StreamProviderError): boom",
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并入同一 live 文档(整份替换含两段)");
+  // ⑨ 错误态:doc.error 显式渲染(不空文档)
+  await ch.send("dm:C301", {
+    version: 1,
+    format: "brief",
+    docId: "d2",
     sessionKey: "discord:dm:C301",
-    progressLines: [],
-    toolTrace: [],
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "执行出错(StreamProviderError): boom" }],
     error: { kind: "StreamProviderError", message: "boom" },
-    footer: "tkt-2 · failed",
   });
-  const errCard = ccalls.filter((c) => c.method === "POST" && c.url.includes("/messages")).at(-1)?.body ?? "";
-  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+  const errDoc = ccalls.filter((c) => c.method === "POST" && c.url.includes("/messages")).at(-1)?.body ?? "";
+  ok(errDoc.includes("执行出错") && errDoc.includes("错误(StreamProviderError): boom"), "⑨错误态显式渲染(kind: message,不空不静默)");
+  // ⑩ stream 实时面:整份快照逐个 upsert 到同一 message(不逐 delta)
+  const patchBefore = ccalls.filter((c) => c.method === "PATCH").length;
+  const snap = (text) => ({ version: 1, format: "report", docId: "live1", sessionKey: key, blocks: [{ type: "Text", id: "body", text }], final: false });
+  await ch.stream("dm:C300", (async function* () { yield snap("流1"); yield snap("流2"); })(), { sessionKey: key });
+  const streamedPatch = ccalls.filter((c) => c.method === "PATCH");
+  ok(streamedPatch.length === patchBefore + 2 && streamedPatch.at(-1).body.includes("流2"), "⑩stream 整份快照逐个 upsert 到同一 message");
 }
 
 finish();

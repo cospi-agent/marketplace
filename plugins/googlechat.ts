@@ -1,7 +1,7 @@
 import { createPublicKey, verify as cryptoVerify, type JsonWebKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ChannelCard, PluginApi } from "@cospi/plugin";
+import type { OutputDoc, PluginApi } from "@cospi/plugin";
 
 /** 可注入网络面(测试零网络):窄结构 fetch,不绑具体响应类。 */
 type FetchLike = (
@@ -15,7 +15,7 @@ type JwtVerifier = (token: string) => Promise<{ ok: boolean; sub?: string }> | {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.5",
+  version: "1.0.6",
   env: [
     { name: "GCAM_VERIFY_TOKEN", scope: "private", required: false, secret: true, desc: "兜底校验令牌(JWT 验签失败后比对 payload.token)" },
     { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
@@ -232,7 +232,7 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
   }
 
   // —— 出站:incoming webhook(最简实现,投递到 webhook 绑定的固定空间)——
-  async function send(target: string, text: string): Promise<void> {
+  async function deliverText(target: string, text: string): Promise<void> {
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`googlechat: bad target "${target}" (want dm:<space.name>|group:<space.name>)`);
@@ -251,50 +251,105 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
     return s === undefined || s === null || s === "" ? "" : String(s);
   }
 
-  // —— 富卡片(issue#23/cospi#86):toolTrace 结构化渲染(旧字符串行渲染取消)+ live 卡语义
-  //  (cards v1 更新面复杂(需卡片名/token,且 incoming webhook 无编辑面)→ 降级发新消息:
-  //   同 (target,sessionKey) 后续卡=新消息承载最新卡面)。
-  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告=一张卡多段,不散卡);turn 错误态显式渲染不空卡;
-  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。——
+  // —— 输出契约 v2(issue#128):单形态 send(OutputDoc|string),渲染归渠道自己 ——
+  //  incoming webhook 无编辑面 → OutputDoc 整份渲染后发新消息(同 (target,sessionKey) 后续文档=新消息承载整份文档);
+  //  worker 报告按 sessionKey 归户并卡(同 sessionKey 多份报告并入同一 live 文档);错误态显式渲染不空卡;
+  //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。
   const reportSections = new Map<string, string[]>();
 
-  function renderCard(card: ChannelCard): string {
-    const head = card.kind === "error" ? "[执行出错]" : card.kind === "final" ? "[任务完成]" : "[任务进行中]";
-    const lines = [`${head}${card.footer ? ` ${card.footer}` : ""}`];
-    if (card.body) lines.push(card.body);
-    for (const l of card.progressLines ?? []) lines.push(`· ${l}`);
-    // 结构化遍历(旧正则反解析作废);durationMs=null 不伪 0(未知时长不显示毫秒)。
-    for (const t of card.toolTrace ?? []) lines.push(`${t.ok ? "✓" : "✗"} ${t.tool}${t.durationMs === null ? "" : ` ${t.durationMs}ms`}`);
-    if (card.error) lines.push(`⚠ ${card.error.kind}: ${card.error.message}`);
-    return api.redact(lines.join("\n")).text;
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
+  function renderDoc(doc: OutputDoc): string {
+    const parts: string[] = [];
+    for (const b of doc.blocks) {
+      switch (b.type) {
+        case "Text":
+          parts.push(b.text);
+          break;
+        case "Table": {
+          const lines: string[] = [];
+          if (b.caption) lines.push(b.caption);
+          lines.push(b.columns.join(" | "));
+          lines.push(b.columns.map(() => "---").join(" | "));
+          for (const row of b.rows) lines.push(row.join(" | "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "KeyValue": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const it of b.items) lines.push(`${it.label ?? it.key}: ${it.value}`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "ToolTrace":
+          parts.push(b.entries.map((e) => `${e.ok ? "✓" : "✗"} ${e.tool}${e.durationMs === null ? "" : ` (${e.durationMs}ms)`}`).join("\n"));
+          break;
+        case "FourLine":
+          parts.push([`卡点: ${b.lines.blocker}`, `已尝试: ${b.lines.tried}`, `推荐动作: ${b.lines.suggested}`, `需要你提供: ${b.lines.need}`].join("\n"));
+          break;
+        case "Approval": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          lines.push(b.text);
+          lines.push(b.actions.map((a) => `[${a.label}](${a.actionId})`).join(" / "));
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Form": {
+          const lines: string[] = [];
+          if (b.title) lines.push(b.title);
+          for (const f of b.fields) lines.push(`- ${f.label}${f.required ? "*" : ""}(${f.kind}${f.options?.length ? `: ${f.options.join("/")}` : ""})`);
+          lines.push(`[${b.submitLabel ?? "提交"}]`);
+          parts.push(lines.join("\n"));
+          break;
+        }
+        case "Divider":
+          parts.push("———");
+          break;
+      }
+    }
+    if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    return api.redact(parts.join("\n\n")).text;
   }
 
-  /** 降级发新消息(incoming webhook 无编辑面):渲染卡面交既有出站 send,HTTP 失败原样抛(投递未确认)。 */
-  async function sendCardTo(target: string, card: ChannelCard): Promise<void> {
-    await send(target, renderCard(card));
+  /** 整份文档出站:incoming webhook 无编辑面 → 渲染后发新消息,HTTP 失败原样抛(投递未确认)。 */
+  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
+    await deliverText(target, renderDoc(doc));
+  }
+
+  /** api.channel 单形态 send:纯文本直发;OutputDoc 走 deliverDoc。 */
+  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+    if (typeof output === "string") {
+      await deliverText(target, output);
+      return;
+    }
+    await deliverDoc(target, output);
   }
 
   function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {
     const prefix = "googlechat:";
     const target = ev.sessionKey.startsWith(prefix) ? ev.sessionKey.slice(prefix.length) : "";
-    if (!target) return; // 无归属不派发=退回独立卡(宿主侧既有行为,不回归)
+    if (!target) return; // 无归属不派发=退回独立通知(宿主侧既有行为,不回归)
     const sections = reportSections.get(ev.sessionKey) ?? [];
     sections.push(ev.body);
     reportSections.set(ev.sessionKey, sections);
     if (reportSections.size > 256) reportSections.delete(reportSections.keys().next().value as string);
-    void sendCardTo(target, {
-      kind: ev.ok ? "final" : "error",
-      body: sections.join("\n\n"),
+    const doc: OutputDoc = {
+      version: 1,
+      format: "brief",
+      docId: `worker:${ev.ticketId}:${ev.assignmentId ?? "-"}`,
       sessionKey: ev.sessionKey,
-      progressLines: [],
-      toolTrace: [],
+      blocks: [{ type: "Text", id: "body", text: sections.join("\n\n") }],
+      final: true,
       ...(ev.error ? { error: ev.error } : {}),
-      footer: ev.ticketId,
-    }).catch((e) => api.log(`googlechat worker-report 并卡失败: ${e instanceof Error ? e.message : e}`));
+    };
+    void deliverDoc(target, doc).catch((e) => api.log(`googlechat worker-report 投递失败: ${e instanceof Error ? e.message : e}`));
   }
 
   const ingest = api.channel({
     name: "googlechat",
+    // issue#128 渠道输出契约 v2:单形态 send(OutputDoc|string)+ caps 能力位;本平台无消息编辑面 → 不实现 stream(核心降级整份 send)。
+    manifest_version: 2,
     resolveSender: (e) => {
       const sender = (e.raw as { sender?: GcSender } | undefined)?.sender;
       const id = senderIdOf(sender);
@@ -305,8 +360,8 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
       return { kind: (at > 0 ? t.slice(0, at) : "") === "group" ? ("group" as const) : ("dm" as const), id: t.slice(at + 1) };
     },
     capabilities: ["dm", "group"],
-    send,
-    sendCard: sendCardTo,
+    send: sendOutput,
+    caps: { stream: false, formats: ["report", "approval", "brief"], callbacks: false },
     onWorkerReport,
   });
 
@@ -333,7 +388,7 @@ export default function setup(api: PluginApi, config: GoogleChatConfig): void {
     if (isDm) {
       const deny = await gate("googlechat", externalId);
       if (deny) {
-        await send(target, deny).catch((e) => api.log(`googlechat 拒绝话术发送失败: ${e instanceof Error ? e.message : e}`));
+        await deliverText(target, deny).catch((e) => api.log(`googlechat 拒绝话术发送失败: ${e instanceof Error ? e.message : e}`));
         return;
       }
     } else {

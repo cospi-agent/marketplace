@@ -32,7 +32,8 @@
 ## 行为契约
 
 - **入站**:长连接 WS 二进制帧(pbbp2);事件帧按 `message_id/sum/seq` 分片重组 → JSON 信封 → `im.message.receive_v1` 处理;处理完回 ACK 帧(`code:200` + `biz_rt`)。只认 `sender_type=user` 的 text 消息;剥 `@_user_NN` 提及、trim 后为空丢弃。
-- **出站**:target = `chat_id`;有入站线程则回复挂在最新 `message_id` 下,失败回退 chat 发送;文本截 8000 字。
+- **出站**:单形态 `send(target, OutputDoc | string)`(输出契约 v2:渲染归渠道自己,8 块词表 + 错误态显式);target = `chat_id`;有入站线程则回复挂在最新 `message_id` 下,失败回退 chat 发送;文本截 8000 字。
+- **实时面 `stream`**:只吃整份快照(核心已折叠 + 按节拍合并,插件不重造节流);发后不可编辑 → 同 `(target, sessionKey)` 的后续快照以新消息承载最新整份文档(同文跳过)。`caps = { stream: true, formats: ["report","approval","brief"], callbacks: false }`。
 - **生命周期**:端点发现(ClientConfig 驱动心跳/重连节奏)→ 心跳 control 帧(pong 可更新节奏)→ 断线退避抖动重连;`onStop` 清心跳/重连定时器并关 ws,零悬空句柄。
 
 ## 长连接桥接形态(可选,cospi#75 远端适配器契约)
@@ -55,8 +56,8 @@ const adapter: RemoteChannelAdapter = {
 ```
 
 - **出站契约(核心 → 桥接器)**:`POST endpointUrl`,鉴权头 `auth.header: auth.value`,体为信封
-  `{ target, text, card?, visibility, redacted }`——脱敏与群摘要在投递前已完成,桥接器拿不到未脱敏全文;
-  非 2xx 抛错交渠道重试,不静默吞。`card` 未实现 `sendCard` 时降级纯文本,零回归。
+  `{ target, text, scope, visibility, redacted, sessionKey?, degraded? }`——`text` 已由本地按 `OutputDocToText` 渲染/脱敏,
+  远端拿不到未脱敏全文与 `OutputDoc` 对象;非 2xx 抛错交渠道重试,不静默吞。
 - **入站契约(桥接器 → 核心)**:桥接器验签 + 无状态身份翻译(`resolveSender`)后调核心 ingest 面
   (`ChannelBus.ingest(adapterName, target, user, text, identity)`;本机装配即 `api.channel` 返回的 ingest 函数),
   对话回执经同一出站面回推;`im_notify` 幂等(同派遣不重发、失败释放 claim 重试)与同进程形态一致。

@@ -203,7 +203,7 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 3. **slack `app_mention` 不剥 `<@BOT>`**:插件只剥触发词,mention 原文保留在入库文本(自证断言按此)。
 4. **长文本不做客户端截断**:超平台上限出站抛错(telegram 4096 字符、wecom 2048 字节、slack 约 40k),
    不部分发送;B4 按「失败被记录、无部分发送」判定,平台行为差异记缺陷列表。
-5. **无 ChannelCard 富卡片**:三渠道 `send` 只发纯文本,富卡片一律纯文本降级;B4 的卡片项按降级判定。
+5. **无旧卡片中间形**:三渠道 `send` 只收单形态 `OutputDoc | string`(输出契约 v2,渲染归渠道自己);三渠道均不声明 `stream`(`caps.stream=false`,核心降级整份 `send`),B4 的结构化项按纯文本渲染判定。
 6. **60s 绑定缓存 TTL**:认领完成后 60s 内重发仍会回认领话术(缓存不重查绑定表);真机验收 B2 请
    等 60s 或重启 cospi 后再发。自证模式对 TTL 跳钟 61s 并先断言 TTL 内语义。
 7. **fail-closed**:daemon 受信面(`/v1/admin/identity`)不可达/出错时私聊一律拒绝并回话术,绝不

@@ -290,48 +290,57 @@ await delay(50);
   setup(cardApi.api, { homeserver: HS, user_id: USER_ID, fetch: cf });
   const ch = cardApi.calls.channels[0];
   const sends = () => ccalls.filter((c) => c.url.includes("/send/m.room.message/"));
-  await ch.sendCard("dm:!r1:example.com", {
-    kind: "final",
-    body: "干完了",
-    sessionKey: "matrix:dm:!r1:example.com",
-    progressLines: ["ready: ok"],
-    toolTrace: [
-      { tool: "shell", ok: true, durationMs: 123 },
-      { tool: "web", ok: false, durationMs: null },
+  const key = "matrix:dm:!r1:example.com";
+  ok(ch.manifest_version === 2 && typeof ch.send === "function" && Object.keys(ch).every((k) => ["name", "manifest_version", "resolveSender", "resolveTarget", "capabilities", "send", "stream", "caps", "onWorkerReport"].includes(k)), "⑥渠道输出契约 v2:manifest_version=2 + 单形态 send(仅 v2 声明面键)");
+  ok(ch.caps?.stream === true && ch.caps?.formats?.join(",") === "report,approval,brief" && ch.caps?.callbacks === false && typeof ch.stream === "function", `⑥caps 能力位显式声明 + stream 实现在位:${JSON.stringify(ch.caps)}`);
+  await ch.send("dm:!r1:example.com", {
+    version: 1,
+    format: "report",
+    docId: "d1",
+    sessionKey: key,
+    final: true,
+    blocks: [
+      { type: "Text", id: "body", text: "干完了" },
+      { type: "KeyValue", id: "kv", items: [{ key: "状态", value: "ready" }] },
+      { type: "ToolTrace", id: "tt", entries: [{ tool: "shell", ok: true, durationMs: 123 }, { tool: "web", ok: false, durationMs: null }] },
     ],
-    footer: "tkt-1 · ready",
-  });
+  }, { sessionKey: key });
   const first = sends()[0]?.body ?? "";
-  ok(first.includes("✓ shell 123ms"), "⑥toolTrace 结构化:带时长工具行渲染");
-  ok(first.includes("✗ web"), "⑥toolTrace 结构化:失败工具行渲染");
-  ok(!/✗ web \d/.test(first) && !first.includes("✗ web 0ms"), "⑥durationMs=null 不伪 0(未知时长不显示毫秒)");
-  ok(first.includes("· ready: ok") && first.includes("干完了") && first.includes("tkt-1"), "⑥正文/进度行/页脚不丢(工具行零丢失)");
-  // ⑦ live 卡:同 (target,sessionKey) 后续卡=更新帧(同 txnId 二次 PUT /rooms/{r}/send/{txn},幂等不落新事件);更新失败→降级新 txn 发新消息
-  await ch.sendCard("dm:!r1:example.com", { kind: "progress", body: "改主意了", sessionKey: "matrix:dm:!r1:example.com", progressLines: [], toolTrace: [], footer: "tkt-1" });
-  ok(sends().length === 2 && sends()[1].url === sends()[0].url && sends()[1].body.includes("改主意了"), "⑦同 sessionKey 后续卡=同 txnId 二次 PUT 更新帧(不落新事件)");
+  ok(first.includes("✓ shell (123ms)"), "⑥ToolTrace 结构化:带时长工具行渲染");
+  ok(first.includes("✗ web") && !first.includes("(0ms)") && !/✗ web \d/.test(first), "⑥ToolTrace 失败行渲染且 durationMs=null 不伪 0");
+  ok(first.includes("干完了") && first.includes("状态: ready"), "⑥OutputDoc 块渲染:Text + KeyValue");
+  // ⑦ 同 (target,sessionKey) 后续快照=整份替换(同 txnId 二次 PUT,幂等不落新事件);更新失败→降级新 txn 发新消息
+  await ch.send("dm:!r1:example.com", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "改主意了" }] }, { sessionKey: key });
+  ok(sends().length === 2 && sends()[1].url === sends()[0].url && sends()[1].body.includes("改主意了"), "⑦同 sessionKey 后续快照=同 txnId 二次 PUT 整份替换(不落新事件)");
   failUpdate = true;
-  await ch.sendCard("dm:!r1:example.com", { kind: "progress", body: "降级新消息", sessionKey: "matrix:dm:!r1:example.com", progressLines: [], toolTrace: [], footer: "tkt-1" });
-  ok(sends().length === 4 && sends().at(-1).url !== sends()[0].url && sends().at(-1).body.includes("降级新消息"), "⑦更新帧失败→降级新 txn 发新消息(不吞错不失联)");
+  await ch.send("dm:!r1:example.com", { version: 1, format: "report", docId: "d1", sessionKey: key, final: true, blocks: [{ type: "Text", id: "body", text: "降级新消息" }] }, { sessionKey: key });
+  ok(sends().length === 4 && sends().at(-1).url !== sends()[0].url && sends().at(-1).body.includes("降级新消息"), "⑦更新失败→降级新 txn 发新消息(不吞错不失联)");
   failUpdate = false;
-  // ⑧ worker 报告并卡:两份同 sessionKey → 一张卡两段(不再散卡)
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: "matrix:dm:!r1:example.com", ok: true });
+  // ⑧ worker 报告并卡:两份同 sessionKey → 整份替换含两段(不再散卡)
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a1", body: "报告一段", sessionKey: key, ok: true });
   await delay(5);
-  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: "matrix:dm:!r1:example.com", ok: true });
+  ch.onWorkerReport({ ticketId: "t1", assignmentId: "a2", body: "报告二段", sessionKey: key, ok: true });
   await delay(5);
   const merged = sends().at(-1)?.body ?? "";
-  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并成一张卡两段");
-  // ⑨ turn 错误态:错误卡显式渲染(不空卡)
-  await ch.sendCard("dm:!r2:example.com", {
-    kind: "error",
-    body: "执行出错(StreamProviderError): boom",
+  ok(merged.includes("报告一段") && merged.includes("报告二段"), "⑧同 sessionKey 两份报告并入同一 live 文档(整份替换含两段)");
+  // ⑨ 错误态:doc.error 显式渲染(不空文档)
+  await ch.send("dm:!r2:example.com", {
+    version: 1,
+    format: "brief",
+    docId: "d2",
     sessionKey: "matrix:dm:!r2:example.com",
-    progressLines: [],
-    toolTrace: [],
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "执行出错(StreamProviderError): boom" }],
     error: { kind: "StreamProviderError", message: "boom" },
-    footer: "tkt-2 · failed",
   });
-  const errCard = sends().at(-1)?.body ?? "";
-  ok(errCard.includes("执行出错") && errCard.includes("StreamProviderError") && errCard.includes("boom"), "⑨turn 错误态显式渲染(不空卡)");
+  const errDoc = sends().at(-1)?.body ?? "";
+  ok(errDoc.includes("执行出错") && errDoc.includes("错误(StreamProviderError): boom"), "⑨错误态显式渲染(kind: message,不空不静默)");
+  // ⑩ stream 实时面:整份快照逐个 upsert(同 txnId 二次 PUT)
+  const beforeStream = sends().length;
+  const snap = (text) => ({ version: 1, format: "report", docId: "live1", sessionKey: key, blocks: [{ type: "Text", id: "body", text }], final: false });
+  await ch.stream("dm:!r1:example.com", (async function* () { yield snap("流1"); yield snap("流2"); })(), { sessionKey: key });
+  const streamUrls = sends().slice(beforeStream).map((s) => s.url);
+  ok(sends().length === beforeStream + 2 && streamUrls[0] === streamUrls[1] && sends().at(-1).body.includes("流2"), "⑩stream 整份快照逐个 upsert(同 txnId)");
 }
 
 finish();

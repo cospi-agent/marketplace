@@ -24,7 +24,8 @@ plugins/<name>.ts                      单文件平铺形态(兼容存量;新上
 test/<name>.mjs                        平铺插件的测试惯例位置
 test/harness.mjs                       零网络测试夹具(makeApi/mockFetch/makeReqRes/…)
 templates/plugin/                      插件骨架:plugin.ts + test.mjs + README.md
-tools/validate.mjs                     索引 ↔ 文件守卫(零依赖,CI 必跑)
+tools/validate.mjs                     索引 ↔ 文件守卫(零依赖,CI 必跑;含渠道输出契约 v2 声明面硬门)
+tools/output-consume-test.mjs          渠道输出契约 v2 消费面验收(零依赖;有同级 cospi 时驱动真 ChannelManager 断言降级三因 + output.degraded)
 docs/                                  验收记录与审核文档(review-checklist.md 等)
 ```
 
@@ -52,9 +53,13 @@ docs/                                  验收记录与审核文档(review-checkl
 常用命令(均在仓根执行,照做可跑):
 
 ```bash
-# 索引校验(结构/命名/权限/来源/完整性;CI 还会 --fetch 拉远端 entry)
+# 索引校验(结构/命名/权限/来源/完整性/渠道输出契约 v2 声明面;CI 还会 --fetch 拉远端 entry)
 node tools/validate.mjs
 # → marketplace.json 校验通过
+
+# 渠道输出契约消费面验收(仓内契约段始终跑;同级 ../cospi 在场时用真 ChannelManager 跑四段降级)
+node tools/output-consume-test.mjs
+# → 全部通过
 
 # 目录式插件单测(零网络)
 node plugins/git-sync/test.mjs
@@ -81,7 +86,7 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
 | --- | --- | --- |
 | `submit` | `api.submit` / `api.findTicket` / `api.getTicket` / `api.closeTicket` | 派单建票、外部来源归并去重、取票/关单(跨节点委派防环) |
 | `cron` | `api.every(seconds, job)` | 定时任务(下次触发持久化,重启不重跑) |
-| `channel` | `api.channel({name, send, …})` | 注册 IM 渠道,返回 ingest 入站函数 |
+| `channel` | `api.channel({name, manifest_version: 2, send, stream?, caps, capabilities, …})` | 注册 IM 渠道(输出契约 v2:单形态 `send(OutputDoc \| string)`、`caps.formats` 显式、`stream` 只吃整份快照),返回 ingest 入站函数 |
 | `effect` | `api.effect` / `api.onEffect` | 幂等出站效果队列(`once_key` 去重,失败退避重试) |
 | `events` | `api.onEvent(fn)` | 订阅共享事件总线域事件(`stage.changed`、`family:action` 等) |
 | `http` | `api.http({method, path, handler})` | daemon 挂 `/v1/plugin/<name>/<path>` 入站路由(webhook 等) |

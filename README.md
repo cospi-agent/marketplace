@@ -20,6 +20,7 @@ plugins/                  Plugin sources, two shapes coexisting (both hard-valid
                           · directory: plugins/<name>/{index.ts, README.md, test.mjs}
 templates/plugin/         Starter template: plugin.ts + test harness + checklist
 tools/validate.mjs        Index & integrity validator incl. `category`/`verified` enums and README table audit (CI required)
+tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel def surface + `stream`/`send` degradation; uses the sibling cospi `ChannelManager` when present, CI required)
 ```
 
 ## Catalog
