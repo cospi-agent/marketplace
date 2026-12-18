@@ -14,16 +14,18 @@
  *     socket 上,走完 验签 401 → 平台投递入站 → 陌生人 claim_code 认领 → 认领后 ingest 进队
  *     (/v1/chat 消费回执)→ 回复回原会话 → 群聊触发词门控 → 重放不重复派单 → onStop 零悬挂。
  *     断言式输出 ok/FAIL,任一 FAIL 退出码 1。
- *   --live      真机模式:config 片段里的 "env:VAR" 凭据从环境变量解析(严禁明文进配置/报告),
- *     插件面对真实平台;可自动化项(验签 401/403、重放、onStop)直接断言,交互项(真人发消息 →
- *     认领 → 多轮 → 卡片/长文本截断)输出逐步清单并记录判定;结束生成 markdown 报告
- *     (配置骨架隐去凭据、结果表、缺陷列表)。凭据未提供时本模式不执行。
+ *   --live      真机模式:插件凭据不进 config(issue #22 终态)——按渠道 manifest.env 声明从
+ *     process.env 取(键名无命名空间,如 TELEGRAM_BOT_TOKEN/TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN;
+ *     空串视同缺失;缺任一项在跑任何探针前一次性列出全部缺失名并报错退出,绝不半截执行;
+ *     严禁明文进配置/报告;旧片段 "env:VAR" 引用同样解析并计入缺失).插件面对真实平台;
+ *     可自动化项(验签 401/403、重放、onStop)直接断言,交互项(真人发消息 → 认领 → 多轮 →
+ *     长文本截断)输出逐步清单并记录判定;结束生成 markdown 报告(配置骨架隐去凭据、结果表、缺陷列表)。
  *
  * 模拟边界(诚实声明,详见 docs/e2e-channels.md「已知限制」):
- *   - api.channel 收件箱(核心侧)带事件级幂等:重放/重复消息不重复派单(契约同 issue #6 第 4 条)。
- *     telegram/slack/wecom 三插件自身不做消息级去重(update_id/event_id/MsgId 未透传 raw),
- *     平台重投语义由核心收件箱吸收——生产核心需具备同款幂等,否则重复投递会重复派单(缺陷候选)。
- *   - /v1/admin/identity 与 /v1/chat 由回环 stub 模模拟受信面;真机模式走真实 daemon_url。
+ *   - 三插件自带消息级去重(markSeen 键=update_id/event_id/MsgId 或事件键,≤512 FIFO;键透传进 raw):
+ *     重复投递在插件层即被拦(200 + 零重复 ingest)。本工具的 api.channel 收件箱(核心模拟)另叠一层
+ *     事件级幂等(键=[channel,target,user,text,raw]):插件层未拦(如消息 id 缺失)时由核心层兜底。
+ *   - /v1/admin/identity 与 /v1/chat 由回环 stub 模拟受信面;真机模式走真实 daemon_url。
  *   - 自证模式为跑通「认领 → 重发」闭环,对 60s 绑定缓存 TTL 做跳钟(Date.now 偏移),其余时间语义不动。
  *   - telegram/slack 无 api_base 配置,出站 host 由注入 fetch 改写到回环(其余 URL 语义原样);
  *     wecom 用插件原生 api_base 指回环。全部出入站均为真实 node:http socket(agent: false)。
@@ -162,9 +164,10 @@ function resetClock() {
 
 /**
  * 模拟 cospi core:api.channel 收件箱(事件级幂等,重放/重复消息不重复派单)、api.http 路由表、
- * api.onStop、api.redact。收件箱经 /v1/chat 交给「pi 消费者」并记消费回执。
+ * api.onStop、api.redact、api.env(声明即给;键名无命名空间;空串=缺失;未声明读取 fail-closed)。
+ * 收件箱经 /v1/chat 交给「pi 消费者」并记消费回执。
  */
-function makeCore({ secrets = [] } = {}) {
+function makeCore({ secrets = [], env = {} } = {}) {
   const stateDir = mkdtempSync(join(tmpdir(), "cospi-e2e-"));
   const core = {
     stateDir,
@@ -200,6 +203,24 @@ function makeCore({ secrets = [] } = {}) {
     },
     http: (def) => core.routes.push(def),
     onStop: (fn) => core.stops.push(fn),
+    // api.env mock(与 test/harness.mjs makeApi 同语义,镜像主仓 envLookup):键在 env 图里=已声明;
+    // 键缺席=未声明即抛(fail-closed);值空串/缺失 get→undefined、require→抛;键名带冒号拒。
+    env: (() => {
+      const lookup = (k) => {
+        if (String(k).includes(":")) throw new Error(`env "${k}" 读拒(fail-closed):插件只能读自己 scope,键名不带命名空间`);
+        if (!(k in env)) throw new Error(`env "${k}" 未在 manifest env 声明(fail-closed):声明即给,未声明不给`);
+        const v = env[k];
+        return v === "" || v === undefined ? undefined : v;
+      };
+      return {
+        get: lookup,
+        require: (k) => {
+          const v = lookup(k);
+          if (!v) throw new Error(`env "${k}" 缺失或已过期(读取视同缺失)`);
+          return v;
+        },
+      };
+    })(),
   };
   return { api, core };
 }
@@ -431,7 +452,10 @@ async function selftestTelegram() {
   const TOKEN = "e2e-tg-token";
   const SECRET = "e2e-tg-secret";
   const DAEMON_TOKEN = "e2e-daemon-token";
-  const { api, core } = makeCore({ secrets: [TOKEN, SECRET, DAEMON_TOKEN] });
+  const { api, core } = makeCore({
+    secrets: [TOKEN, SECRET, DAEMON_TOKEN],
+    env: { TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_WEBHOOK_SECRET: SECRET, COSPI_TOKEN: DAEMON_TOKEN },
+  });
   const platform = telegramPlatform();
   const daemon = makeDaemonStub(core, DAEMON_TOKEN);
   await listen(platform.server);
@@ -439,13 +463,10 @@ async function selftestTelegram() {
   const daemonUrl = `http://127.0.0.1:${daemon.server.address().port}`;
   const { default: setup } = await import(new URL("../plugins/telegram.ts", import.meta.url).href);
   setup(api, {
-    bot_token: TOKEN,
     mode: "webhook",
-    webhook_secret: SECRET,
     bot_username: "e2e_cospi_bot",
     trigger_words: ["/cospi"],
     daemon_url: daemonUrl,
-    daemon_token: DAEMON_TOKEN,
     fetch: makeLoopbackFetch([{ from: "https://api.telegram.org", to: `http://127.0.0.1:${platform.server.address().port}` }]),
   });
   const face = makePluginFace(core, "telegram");
@@ -549,7 +570,10 @@ async function selftestSlack() {
   const BOT = "xoxb-e2e-bot";
   const SIGNING = "e2e-slack-signing";
   const DAEMON_TOKEN = "e2e-daemon-token";
-  const { api, core } = makeCore({ secrets: [BOT, SIGNING, DAEMON_TOKEN] });
+  const { api, core } = makeCore({
+    secrets: [BOT, SIGNING, DAEMON_TOKEN],
+    env: { SLACK_BOT_TOKEN: BOT, SLACK_SIGNING_SECRET: SIGNING, COSPI_TOKEN: DAEMON_TOKEN },
+  });
   const platform = slackPlatform();
   const daemon = makeDaemonStub(core, DAEMON_TOKEN);
   await listen(platform.server);
@@ -557,11 +581,8 @@ async function selftestSlack() {
   const daemonUrl = `http://127.0.0.1:${daemon.server.address().port}`;
   const { default: setup } = await import(new URL("../plugins/slack.ts", import.meta.url).href);
   setup(api, {
-    bot_token: BOT,
-    signing_secret: SIGNING,
     trigger_words: ["/cospi"],
     daemon_url: daemonUrl,
-    daemon_token: DAEMON_TOKEN,
     fetch: makeLoopbackFetch([{ from: "https://slack.com", to: `http://127.0.0.1:${platform.server.address().port}` }]),
   });
   const face = makePluginFace(core, "slack");
@@ -673,7 +694,16 @@ async function selftestWecom() {
   const CB_TOKEN = "e2e-wecom-cb-tok";
   const AES_KEY = randomBytes(32).toString("base64").replace(/=+$/, ""); // 43 字节 EncodingAESKey
   const DAEMON_TOKEN = "e2e-daemon-token";
-  const { api, core } = makeCore({ secrets: [CORP_ID, APP_SECRET, CB_TOKEN, AES_KEY, DAEMON_TOKEN] });
+  const { api, core } = makeCore({
+    secrets: [CORP_ID, APP_SECRET, CB_TOKEN, AES_KEY, DAEMON_TOKEN],
+    env: {
+      WECOM_CORP_ID: CORP_ID,
+      WECOM_SECRET: APP_SECRET,
+      WECOM_CALLBACK_TOKEN: CB_TOKEN,
+      WECOM_AES_KEY: AES_KEY,
+      COSPI_TOKEN: DAEMON_TOKEN,
+    },
+  });
   const platform = wecomPlatform();
   const daemon = makeDaemonStub(core, DAEMON_TOKEN);
   await listen(platform.server);
@@ -681,15 +711,10 @@ async function selftestWecom() {
   const daemonUrl = `http://127.0.0.1:${daemon.server.address().port}`;
   const { default: setup } = await import(new URL("../plugins/wecom.ts", import.meta.url).href);
   setup(api, {
-    corp_id: CORP_ID,
     agent_id: "1000002",
-    secret: APP_SECRET,
-    token: CB_TOKEN,
-    encoding_aes_key: AES_KEY,
     trigger_words: ["/cospi"],
     api_base: `http://127.0.0.1:${platform.server.address().port}`, // 插件原生 api_base 指回环
     daemon_url: daemonUrl,
-    daemon_token: DAEMON_TOKEN,
     fetch: makeLoopbackFetch([]),
   });
   const face = makePluginFace(core, "wecom");
@@ -826,23 +851,41 @@ function pickEntry(parsed, channel) {
   throw new UsageError("配置无法识别(需要 plugins.json 片段或纯 config 对象)");
 }
 
-/** "env:VAR" → 环境变量值;缺变量只报变量名,绝不打印任何值。 */
-function resolveEnv(rawConfig, secretValues) {
+/** "env:VAR" → 环境变量值;缺变量/空串只收集名字(绝不打印任何值),由调用方在跑任何探针前统一报错。 */
+function resolveEnv(rawConfig, secretValues, missing) {
   const out = {};
-  const missing = [];
   for (const [k, v] of Object.entries(rawConfig)) {
     if (typeof v === "string" && v.startsWith("env:")) {
       const name = v.slice(4);
       const val = process.env[name];
-      if (!val) missing.push(name);
+      if (!val) missing.push(`config.${k}→env:${name}`); // 空串视同缺失(镜像主仓)
       else {
         out[k] = val;
         secretValues.push(val);
       }
     } else out[k] = v;
   }
-  if (missing.length) throw new UsageError(`缺少环境变量(仅报变量名,不打印值): ${missing.join(", ")}`);
   return out;
+}
+
+/** 插件不再消费的 config 凭据死键(issue #22 终态:凭据走 api.env,不进 config)。 */
+const DEAD_CONFIG_KEYS = new Set(["bot_token", "webhook_secret", "signing_secret", "daemon_token", "corp_id", "secret", "token", "encoding_aes_key"]);
+
+/**
+ * 真机模式 env 图(镜像主仓 api.env 语义):按插件 manifest.env 声明从 process.env 取 ——
+ * 键名无命名空间;空串视同缺失;任一缺失计入 missing(在 setup/探针之前一次性报错,绝不半截执行)。
+ */
+function collectLiveEnv(manifestEnv, secretValues, missing) {
+  const env = {};
+  for (const d of manifestEnv ?? []) {
+    const val = process.env[d.name];
+    if (!val) missing.push(`env.${d.name}`);
+    else {
+      env[d.name] = val;
+      secretValues.push(val);
+    }
+  }
+  return env;
 }
 
 const redactAll = (text, secrets) => {
@@ -875,10 +918,10 @@ const LIVE_STEPS = (ch) => [
   },
   {
     id: "B4",
-    item: "issue #6-5 多轮与卡片/截断",
+    item: "issue #6-5 多轮与长文本截断",
     title: "多轮对话 + 长文本",
     action: "在同一会话连续 3 轮以上对话;再粘贴一段 5000+ 字符长文本。",
-    criteria: "多轮上下文正常、回复都回原会话;长文本观察平台侧行为(文本消息无结构化卡片渲染:应按纯文本降级;超平台上限时插件不做客户端截断,出站失败会被工具记录——记入缺陷列表)。",
+    criteria: "多轮上下文正常、回复都回原会话;输出契约 v2 为单形态 send(无卡片中间形):结构化 OutputDoc 由渠道按声明格式渲染(telegram/slack 另声明 stream 实时面=整份快照替换;wecom 无 stream 走整份 send);超平台上限时插件不做客户端截断,出站失败会被工具记录——记入缺陷列表。",
   },
   {
     id: "B5",
@@ -904,17 +947,24 @@ async function runLive(channel, opts) {
     throw new UsageError(`配置不是合法 JSON:${e instanceof Error ? e.message : e}`);
   }
   const entry = pickEntry(parsed, channel);
+  const { default: setup, manifest } = await import(new URL(`../plugins/${channel}.ts`, import.meta.url).href);
   const secretValues = [];
-  const resolved = resolveEnv(entry.config, secretValues);
+  const missing = [];
+  // 凭据供给(issue #22 终态):① 旧片段 config 里的 env:VAR 引用(缺/空串计入缺失);② 插件 manifest.env
+  // 声明的键直接从 process.env 取(键名无命名空间;空串视同缺失)。缺失一律在 setup/探针之前一次性报错(只报名)。
+  const resolved = resolveEnv(entry.config, secretValues, missing);
+  const envMap = collectLiveEnv(manifest?.env, secretValues, missing);
+  if (missing.length) throw new UsageError(`缺少凭据供给(仅报键名/引用名,不打印任何值;不跑半截,请全部供给后重跑): ${missing.join(", ")}`);
+  const configForSetup = {};
+  for (const [k, v] of Object.entries(resolved)) if (!DEAD_CONFIG_KEYS.has(k)) configForSetup[k] = v;
 
-  const { api, core } = makeCore({ secrets: secretValues });
+  const { api, core } = makeCore({ secrets: secretValues, env: envMap });
   // 出站观察:只记录并转交真实 fetch,不改变行为;记录前脱敏
   const recFetch = async (url, init = {}) => {
     core.logs.push(`出站 ${init.method ?? "GET"} ${String(url)} ${redactAll(init.body ?? "", secretValues).slice(0, 200)}`);
     return fetch(url, init);
   };
-  const { default: setup } = await import(new URL(`../plugins/${channel}.ts`, import.meta.url).href);
-  setup(api, { ...resolved, fetch: recFetch });
+  setup(api, { ...configForSetup, fetch: recFetch });
 
   const face = makePluginFace(core, channel);
   const port = opts.port ?? 8787;
@@ -925,7 +975,7 @@ async function runLive(channel, opts) {
   const paths = { telegram: "webhook", slack: "events", wecom: "callback" };
   const endpoint = `http://<公网可达主机>:${port}/${channel}/${paths[channel]}`;
   console.log(`\n${channel} 真机验收已启动;把平台回调地址配成(经隧道或直连):${endpoint}`);
-  if (channel === "telegram") console.log(`webhook secret 用配置里 webhook_secret 对应的环境变量值(setWebhook 的 secret_token)。`);
+  if (channel === "telegram") console.log(`webhook secret 用 process.env.TELEGRAM_WEBHOOK_SECRET 的值(setWebhook 的 secret_token)。`);
   if (channel === "wecom") console.log(`回调 URL 需在企业微信管理后台完成 URL 验证(GET ${endpoint} 本工具已可应答)。`);
 
   const results = []; // {id, item, mode, verdict, evidence, note}
@@ -952,21 +1002,21 @@ async function runLive(channel, opts) {
     const ts = String(Math.floor(Date.now() / 1000));
     const r1 = await fireLocal({ method: "POST", url: "", headers: { "content-type": "application/json", "x-slack-request-timestamp": ts, "x-slack-signature": "v0=forged" }, body });
     const stale = String(Math.floor(Date.now() / 1000) - 400);
-    const r2 = await fireLocal({ method: "POST", url: "", headers: { "content-type": "application/json", "x-slack-request-timestamp": stale, "x-slack-signature": slackSign(resolved.signing_secret, stale, body) }, body });
+    const r2 = await fireLocal({ method: "POST", url: "", headers: { "content-type": "application/json", "x-slack-request-timestamp": stale, "x-slack-signature": slackSign(envMap.SLACK_SIGNING_SECRET, stale, body) }, body });
     auto.push(["伪造签名 → 401", r1.status === 401, `HTTP ${r1.status}`]);
     auto.push(["过期时间戳重放 → 401", r2.status === 401, `HTTP ${r2.status}`]);
     const vBody = JSON.stringify({ type: "url_verification", challenge: "live-challenge" });
     const vTs = String(Math.floor(Date.now() / 1000));
-    const rv = await fireLocal({ method: "POST", url: "", headers: { "content-type": "application/json", "x-slack-request-timestamp": vTs, "x-slack-signature": slackSign(resolved.signing_secret, vTs, vBody) }, body: vBody });
+    const rv = await fireLocal({ method: "POST", url: "", headers: { "content-type": "application/json", "x-slack-request-timestamp": vTs, "x-slack-signature": slackSign(envMap.SLACK_SIGNING_SECRET, vTs, vBody) }, body: vBody });
     auto.push(["url_verification 回 challenge", rv.status === 200 && (await rv.json()).challenge === "live-challenge", `HTTP ${rv.status}`]);
   } else {
     const cbUrl = (q) => `?${q}`;
     const bad = await fireLocal({ method: "GET", url: cbUrl("msg_signature=forged&timestamp=1&nonce=n&echostr=x") });
-    const enc = wecomEncrypt("live-echo-42", resolved.corp_id, resolved.encoding_aes_key);
+    const enc = wecomEncrypt("live-echo-42", envMap.WECOM_CORP_ID, envMap.WECOM_AES_KEY);
     const ts = String(Math.floor(Date.now() / 1000));
     const good = await fireLocal({
       method: "GET",
-      url: cbUrl(`msg_signature=${wecomSign(resolved.token, ts, "live-nonce", enc)}&timestamp=${ts}&nonce=live-nonce&echostr=${encodeURIComponent(enc)}`),
+      url: cbUrl(`msg_signature=${wecomSign(envMap.WECOM_CALLBACK_TOKEN, ts, "live-nonce", enc)}&timestamp=${ts}&nonce=live-nonce&echostr=${encodeURIComponent(enc)}`),
     });
     auto.push(["伪造 msg_signature → 401", bad.status === 401, `HTTP ${bad.status}`]);
     auto.push(["URL 验证(echostr 解密回显)", good.status === 200 && (await good.text()) === "live-echo-42", `HTTP ${good.status}`]);
@@ -981,11 +1031,19 @@ async function runLive(channel, opts) {
       firstReal = core.captured.find((c) => c.body.length > 0 && c.status >= 200 && c.status < 300 && !c.body.includes("url_verification")) ?? firstReal;
       const beforeInbox = core.inbox.length;
       if (firstReal) {
-        const r = await fire({ method: firstReal.method, url: `http://127.0.0.1:${port}${firstReal.url}`, headers: firstReal.headers, body: firstReal.body });
+        // slack 验签带 300s 时间窗:重放若沿用捕获时的旧 timestamp/signature(B1→B5 间歇常 >300s)会先被 401 拦,
+        // 测不到「重放不重复派单」——按当前时刻重签同一 body,让重放命中插件层 markSeen/核心收件箱幂等。
+        const replayHeaders = { ...firstReal.headers };
+        if (channel === "slack") {
+          const ts = String(Math.floor(Date.now() / 1000));
+          replayHeaders["x-slack-request-timestamp"] = ts;
+          replayHeaders["x-slack-signature"] = slackSign(envMap.SLACK_SIGNING_SECRET, ts, firstReal.body);
+        }
+        const r = await fire({ method: firstReal.method, url: `http://127.0.0.1:${port}${firstReal.url}`, headers: replayHeaders, body: firstReal.body });
         const dup = core.inbox.length > beforeInbox;
         auto.push([`重放捕获投递 → ${r.status},不重复派单`, r.status >= 200 && r.status < 300 && !dup, `HTTP ${r.status},收件箱 ${beforeInbox}→${core.inbox.length}`]);
         if (core.ingestCalls > core.inbox.length) {
-          defects.push(`重放探针:插件层 ingest 调用 ${core.ingestCalls} 次 > 收件箱去重后 ${core.inbox.length} 条——插件无消息级去重,依赖核心收件箱幂等(见 docs/e2e-channels.md 已知限制);若生产核心不做事件级幂等会重复派单,建议单开缺陷 issue。`);
+          defects.push(`重放探针:插件层 ingest 调用 ${core.ingestCalls} 次 > 收件箱去重后 ${core.inbox.length} 条——本次投递未命中插件层 markSeen 去重键(update_id/event_id/MsgId 缺失或未透传),由模拟核心收件箱的事件级幂等兜底(见 docs/e2e-channels.md 已知限制 1);若生产核心不做事件级幂等,此类无 id 投递被重放会重复派单。`);
         }
         ok(r.status >= 200 && r.status < 300 && !dup, `自动[${channel}] 重放捕获投递不重复派单(HTTP ${r.status})`);
       } else {
@@ -1024,7 +1082,7 @@ async function runLive(channel, opts) {
 
   // —— 报告 ——
   const reportPath = opts.report ?? `e2e-${channel}-report.md`;
-  // 配置骨架:env: 引用原样保留;明文凭据值一律 [REDACTED](并提示改 env:)
+  // 配置骨架:env: 引用原样保留;明文凭据值一律 [REDACTED](issue #22 终态:凭据走 process.env / cospi env set,不进 config)
   const skelConfig = {};
   for (const [k, v] of Object.entries(entry.config)) {
     const secretish = /(secret|token|key|password)/i.test(k);
@@ -1041,7 +1099,7 @@ async function runLive(channel, opts) {
     `- 命令:\`node tools/e2e-channels.mjs --live ${channel} --config ${opts.config} --report ${reportPath}\``,
     `- 结果:${fails ? "存在 FAIL/不通过项" : "自动项全过;交互项见结果表"}`,
     "",
-    "## 配置骨架(凭据已隐去,凭据一律 env: 引用)",
+    "## 配置骨架(凭据已隐去:凭据不进 config,经 process.env / cospi env set 供给)",
     "",
     "```json",
     skeletonSafe,
@@ -1076,7 +1134,9 @@ async function runLive(channel, opts) {
 function usage() {
   console.log(`用法:
   node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|all>
-  node tools/e2e-channels.mjs --live <telegram|slack|wecom> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>]`);
+  node tools/e2e-channels.mjs --live <telegram|slack|wecom> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>]
+  --live 凭据供给:插件 manifest.env 声明的键直接从 process.env 取(键名无命名空间,如 TELEGRAM_BOT_TOKEN/
+  TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN;空串视同缺失;缺任一项在跑任何探针前统一报错退出,不跑半截)`);
 }
 
 async function main() {

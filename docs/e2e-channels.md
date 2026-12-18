@@ -6,7 +6,7 @@
 # 自证模式(零外网,回环假平台 + 假凭据 + 真实插件代码;必须全绿)
 node tools/e2e-channels.mjs --selftest telegram   # 或 slack / wecom / all
 
-# 真机模式(env: 凭据,交互清单 + 自动探针,结束后出报告)
+# 真机模式(凭据由进程环境供给,交互清单 + 自动探针,结束后出报告)
 node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --report report-telegram.md
 ```
 
@@ -36,8 +36,10 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 - `/v1/admin/identity`(list/issue/bind)与 `/v1/chat`(消费+回执)由回环 stub 模拟;真机模式
   `daemon_url` 指向真实 cospi daemon,认领码是真实码。
 - `api.channel` 收件箱(核心侧)带**事件级幂等**:重放/重复消息不重复派单(issue #6 第 4 条语义)。
-  telegram/slack/wecom 三插件自身**不做消息级去重**(见「已知限制 1」),平台重投语义由核心
-  收件箱吸收。
+  三插件自带消息级去重(`markSeen`,键=`update_id`/`event_id`/`MsgId` 或事件键,键透传进 `raw`,
+  ≤512 FIFO),重放通常在插件层即被拦;消息 id 缺失时由核心收件箱兜底(见「已知限制 1」)。
+- `api.env` 面按主仓语义 mock(声明即给;键名无命名空间;空串/缺失=`get` 返回 undefined、`require` 抛;
+  未声明键读取即抛 fail-closed);插件凭据一律经 `api.env.get/require` 读(issue #22 终态,不从 config 读)。
 - 自证模式为跑通「认领 → 重发」闭环,对 60s 绑定缓存 TTL 做跳钟(`Date.now` 偏移 61s),并先断言
   TTL 内的缓存语义;其余时间语义不动。
 - telegram/slack 插件无 `api_base` 配置,自证模式用注入 fetch 把平台 host 改写到回环(请求路径、
@@ -45,8 +47,15 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 
 ## 二、真机模式:通用准备
 
-1. **凭据只走 env:** 配置片段里一律写 `"env:VAR"`;`--live` 启动时从 `process.env` 解析,缺变量只报
-   变量名、不打印任何值;报告的配置骨架保留 `env:` 引用,明文凭据一律 `[REDACTED]`。
+1. **凭据供给(issue #22 终态:凭据不进 config):** 插件凭据一律经宿主 `api.env` 读
+   (`cospi env set <插件名>:<KEY> <值>`,私键 `<插件名>:<KEY>`;共享键 `COSPI_TOKEN`)。
+   `--live` 工具直接按该渠道 `manifest.env` 声明的键名从 `process.env` 取(**键名无命名空间**;
+   空串视同缺失;未声明键读取 fail-closed)。缺任一项(含旧配置片段里残留的 `"env:VAR"` 引用指向的
+   变量)都在跑任何探针前**一次性列出全部缺失名并报错退出**(只报名、不打印任何值,不跑半截)。
+   报告配置骨架保留 `env:` 引用,明文凭据一律 `[REDACTED]`。各渠道需供给的键:
+   - telegram:`TELEGRAM_BOT_TOKEN`、`TELEGRAM_WEBHOOK_SECRET`、`COSPI_TOKEN`
+   - slack:`SLACK_BOT_TOKEN`、`SLACK_SIGNING_SECRET`、`COSPI_TOKEN`
+   - wecom:`WECOM_CORP_ID`、`WECOM_SECRET`、`WECOM_CALLBACK_TOKEN`、`WECOM_AES_KEY`、`COSPI_TOKEN`
 2. **回调可达**:平台回调必须打到你的机器。用隧道(`ngrok http 8787`、`cloudflared tunnel`)或公网
    直连;工具默认监听 `127.0.0.1:8787`(`--port` / `--host` 可改)。工具启动后会打印要填给平台的
    回调 URL(`<插件名>/webhook|events|callback`)。
@@ -63,7 +72,7 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 | B1 | 1 真实接入 | 真人发一条私聊文本 | 工具显示「入站」记录(target/user/text 对位);平台侧已送达 |
 | B2 | 2 认领闭环 | 陌生账号发消息 → 收认领码 → `cospi identity bind <code> <person-id>` → 等 60s 重发 | 认领前无入队但有话术出站;认领后重发入队;pi 的回复出现在该私聊**原会话** |
 | B3 | 3 群聊隔离 | 群里发无关句 + `/cospi …`(或 @bot) | 无关句不响应不刷屏;触发句才入队响应;回复只在该群 |
-| B4 | 5 多轮与卡片/截断 | ≥3 轮多轮;粘贴 5000+ 字符长文本 | 多轮上下文正常、回复回原会话;长文本看平台侧降级/失败表现(记录,见已知限制 4/5) |
+| B4 | 5 多轮与长文本/截断 | ≥3 轮多轮;粘贴 5000+ 字符长文本 | 多轮上下文正常、回复回原会话;长文本看平台侧降级/失败表现(记录,见已知限制 4/5) |
 | B5 | 4 验签与重放 | 工具自动:重放捕获投递 + 伪造签名 | 伪造签名 401/403;重放不重复派单;平台侧同一条消息只被回复一次 |
 
 ## 三、telegram
@@ -78,7 +87,7 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 4. 群聊:把 bot 拉进群;注意 **privacy mode**(BotFather `/setprivacy`)开启时 bot 在群里只能收到
    命令(` /cospi …`)、`@提及`、回复——触发词请用 `/cospi` 形式。
 
-### 配置骨架(plugins.json 条目,凭据 env: 引用)
+### 配置骨架(plugins.json 条目;凭据不进 config)
 
 ```json
 {
@@ -87,17 +96,17 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
   "enabled": true,
   "permissions": ["channel", "http"],
   "config": {
-    "bot_token": "env:TELEGRAM_BOT_TOKEN",
     "mode": "webhook",
-    "webhook_secret": "env:TELEGRAM_WEBHOOK_SECRET",
     "bot_username": "my_cospi_bot",
     "allow_users": ["12345"],
     "trigger_words": ["/cospi"],
-    "daemon_url": "http://127.0.0.1:3000",
-    "daemon_token": "env:COSPI_TOKEN"
+    "daemon_url": "http://127.0.0.1:3000"
   }
 }
 ```
+
+凭据:生产经 `cospi env set telegram:TELEGRAM_BOT_TOKEN <值>`、`telegram:TELEGRAM_WEBHOOK_SECRET <值>`、
+`cospi env set COSPI_TOKEN <值>`;`--live` 验收前在 shell 导出同名环境变量(见二.1)。
 
 ### 渠道要点
 
@@ -129,15 +138,15 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
   "enabled": true,
   "permissions": ["channel", "http"],
   "config": {
-    "bot_token": "env:SLACK_BOT_TOKEN",
-    "signing_secret": "env:SLACK_SIGNING_SECRET",
     "allow_users": ["U123"],
     "trigger_words": ["/cospi"],
-    "daemon_url": "http://127.0.0.1:3000",
-    "daemon_token": "env:COSPI_TOKEN"
+    "daemon_url": "http://127.0.0.1:3000"
   }
 }
 ```
+
+凭据(不进 config):`cospi env set slack:SLACK_BOT_TOKEN <值>`、`slack:SLACK_SIGNING_SECRET <值>`、
+`cospi env set COSPI_TOKEN <值>`;`--live` 验收前在 shell 导出同名环境变量。
 
 ### 渠道要点
 
@@ -167,19 +176,18 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
   "enabled": true,
   "permissions": ["channel", "http"],
   "config": {
-    "corp_id": "env:WECOM_CORP_ID",
     "agent_id": "1000002",
-    "secret": "env:WECOM_SECRET",
-    "token": "env:WECOM_CALLBACK_TOKEN",
-    "encoding_aes_key": "env:WECOM_AES_KEY",
     "allow_users": ["zhangsan"],
     "trigger_words": ["/cospi"],
     "api_base": "https://qyapi.weixin.qq.com",
-    "daemon_url": "http://127.0.0.1:3000",
-    "daemon_token": "env:COSPI_TOKEN"
+    "daemon_url": "http://127.0.0.1:3000"
   }
 }
 ```
+
+凭据(不进 config):`cospi env set wecom:WECOM_CORP_ID <值>`、`wecom:WECOM_SECRET <值>`、
+`wecom:WECOM_CALLBACK_TOKEN <值>`、`wecom:WECOM_AES_KEY <值>`、`cospi env set COSPI_TOKEN <值>`;
+`--live` 验收前在 shell 导出同名环境变量。
 
 ### 渠道要点
 
@@ -192,18 +200,18 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 
 ## 六、已知限制与判定口径
 
-1. **插件层无消息级去重(缺陷候选)**:telegram 不透传 `update_id`、slack 不透传 `event_id`、wecom 不透传
-   `MsgId` 到 `raw`,三插件也无 `seen` 表(对比 line/sms/whatsapp/msteams 等已有 markSeen 模式)。
-   平台重投/重复消息会**重复 ingest**,靠核心收件箱幂等(重复事件不重复派单)吸收。若生产核心不做
-   事件级幂等,重放会重复派单——建议单开缺陷 issue:在三插件加消息 id 去重(照抄 sms/line 的 markSeen)
-   或强制 raw 透传消息 id。自证/live 的重放断言在「收件箱不重复派单」层验证,插件侧 ingest 次数
-   会如实记入 live 报告缺陷列表。
+1. **消息级去重两层**:三插件自带 `markSeen`(Map ≤512 FIFO;键=telegram `update_id`(缺失退化
+   `message_id`)、slack `event_id`(缺失退化 `event_ts+ts`)、wecom `MsgId`(事件消息退化
+   `Event+EventKey+FromUserName+CreateTime`);键透传进 `raw`):已见键重放照常 200 但零重复 ingest。
+   键缺失(如无消息 id 的投递)时由核心收件箱事件级幂等(重复事件不重复派单)兜底。自证/live 的重放
+   断言在「收件箱不重复派单」层验证;若重放探针发现插件层 ingest 调用多于收件箱去重后条数,说明该
+   投递未命中插件层去重键,如实记入 live 报告缺陷列表。生产核心仍须具备事件级幂等。
 2. **Telegram privacy mode**:开启时群里只能收到命令/@提及/回复,普通触发词消息收不到;触发词用
    `/cospi` 命令形态。
 3. **slack `app_mention` 不剥 `<@BOT>`**:插件只剥触发词,mention 原文保留在入库文本(自证断言按此)。
 4. **长文本不做客户端截断**:超平台上限出站抛错(telegram 4096 字符、wecom 2048 字节、slack 约 40k),
    不部分发送;B4 按「失败被记录、无部分发送」判定,平台行为差异记缺陷列表。
-5. **无旧卡片中间形**:三渠道 `send` 只收单形态 `OutputDoc | string`(输出契约 v2,渲染归渠道自己);三渠道均不声明 `stream`(`caps.stream=false`,核心降级整份 `send`),B4 的结构化项按纯文本渲染判定。
+5. **输出契约 v2 + 渠道 stream 差异**:三渠道 `send` 均为单形态 `OutputDoc | string`(无旧卡片中间形,渲染归渠道自己);`caps.formats` 三渠道均声明 `["report", "approval", "brief"]`;`stream` 实时面按适配器声明——`telegram`/`slack` `caps.stream=true` 且实现 `streamDocs`(整份快照替换同一消息),`wecom` 应用消息无编辑面 `caps.stream=false` 不实现 stream(核心降级整份 `send`)。B4 结构化输出按各渠道声明判定(有 stream 走快照面、无 stream 走整份 send;均为文本渲染,无卡片)。
 6. **60s 绑定缓存 TTL**:认领完成后 60s 内重发仍会回认领话术(缓存不重查绑定表);真机验收 B2 请
    等 60s 或重启 cospi 后再发。自证模式对 TTL 跳钟 61s 并先断言 TTL 内语义。
 7. **fail-closed**:daemon 受信面(`/v1/admin/identity`)不可达/出错时私聊一律拒绝并回话术,绝不
@@ -212,10 +220,14 @@ node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --rep
 9. **自证模式平台 host 改写**:telegram(`https://api.telegram.org`)与 slack(`https://slack.com`)
    由注入 fetch 改写到回环,wecom 走原生 `api_base`;路径、验签、body 语义均与真实平台一致,但改写层
    本身不在真机验证范围(真机模式用真实 fetch,无改写)。
+10. **429/限流**:三适配器自身不做 429/`retry_after` 处理;主仓 `deliverOutput` 折叠层有 `retry_after`
+    感知(`outputRetryAfterMs` 读 `retry_after`/`retryAfterMs`、`SnapshotCoalescer.noteRetryAfter` 只推迟
+    下个可发窗口不提前;引擎 429 让路 + 原子重排保证 final 送达),remote channel 429 亦转 `retryAfterMs`。
+    自证/真机假平台恒 2xx,不复刻限流路径。
 
 ## 七、报告格式(--live 结果)
 
-- **配置骨架**:plugins.json 条目形状,`env:` 引用保留;任何明文凭据值 `[REDACTED](改用 env:VAR)`。
+- **配置骨架**:plugins.json 条目形状(凭据不进 config);旧片段里的 `env:` 引用原样保留;任何明文凭据值 `[REDACTED](改用 env:VAR)`。
 - **结果表**:`# | 验收项 | 方式(自动/交互) | 结果 | 证据`(证据含入队/出站计数,自动脱敏)。
 - **缺陷列表**:自动探针异常 + 人工判定不通过 + 重放探针发现的插件层去重缺口等观察。
 - **复现命令**:对应 selftest/live 命令。

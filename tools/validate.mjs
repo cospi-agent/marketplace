@@ -84,6 +84,25 @@ const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 /** issue#22 声明归一(name|scope|required|secret|desc),双源对账比对键。 */
 const envNorm = (d) => `${d?.name}|${d?.scope ?? "private"}|${d?.required === true}|${d?.secret === true}|${d?.desc ?? ""}`;
 
+// issue#128 渠道输出契约 v2 硬门之二:渠道源码 caps.formats 的裸 id 必须是主仓 format 注册表内置集的子集
+// (命名空间形 `<plugin>:<id>` 由插件运行期自注册,不受此限;`*` 表示不限)。主仓真源=packages/core/src/output.ts
+// 的 BUILTIN_OUTPUT_FORMATS。与分类词表同款对账:检出主仓(COSPI_REPO 或同级 ../cospi)才查;不可查询时
+// 子集检查跳过并在输出里注明(不硬失败,同 reconcileCategories 纪律)。
+function readBuiltinFormats() {
+  const upstream = process.env.COSPI_REPO
+    ? join(process.env.COSPI_REPO, "packages", "core", "src", "output.ts")
+    : join(root, "..", "cospi", "packages", "core", "src", "output.ts");
+  if (!existsSync(upstream)) return { ids: null, from: upstream };
+  const text = readFileSync(upstream, "utf8");
+  const block = /export const BUILTIN_OUTPUT_FORMATS\b[^=]*=\s*\[([\s\S]*?)\n\];/.exec(text)?.[1];
+  if (!block) return { ids: null, from: upstream };
+  const ids = new Set([...block.matchAll(/\bid\s*:\s*["']([^"']+)["']/g)].map((m) => m[1]));
+  return { ids: ids.size ? ids : null, from: upstream };
+}
+const builtinFormats = readBuiltinFormats();
+if (builtinFormats.ids) console.log(`ok   主仓 format 注册表内置集(${builtinFormats.from}): ${[...builtinFormats.ids].join(",")}`);
+else console.log(`note 主仓 format 注册表不可查询(${builtinFormats.from} 未检出或解析失败)——caps.formats 子集检查跳过`);
+
 if (shaIdx >= 0) {
   const file = args[shaIdx + 1];
   if (!file) {
@@ -332,6 +351,13 @@ for (const p of plugins) {
       const streamOn = /\bcaps\s*:\s*\{[^}]*\bstream\s*:\s*true\b/.test(channelBlock);
       const streamImpl = /\bstream\s*:\s*streamDocs\b/.test(channelBlock) && /\basync function streamDocs\(/.test(texts[0]);
       ok(streamOn === streamImpl, `${tag}: caps.stream 与 stream 实现一致(声明 ${streamOn},实现在位 ${streamImpl})`);
+      // 主仓 format 注册表子集:裸 id 必须在内置集内(命名空间形或 "*" 放行);主仓不可查询时跳过(上方已注明)。
+      const fmMatch = /\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*\[([^\]]+)\]/.exec(channelBlock);
+      const fmIds = fmMatch ? [...fmMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]) : [];
+      if (builtinFormats.ids) {
+        const outside = fmIds.filter((id) => id !== "*" && !id.includes(":") && !builtinFormats.ids.has(id));
+        ok(outside.length === 0, `${tag}: caps.formats 是主仓 format 注册表子集(${fmIds.join(",") || "缺"};越界 ${outside.join(",") || "无"})`);
+      }
     }
   }
 }
