@@ -390,4 +390,47 @@ ok(A.calls.stops.length >= 1 && B.calls.stops.length >= 1, "⑩onStop 已注册"
   ok(errDoc.includes("执行出错") && errDoc.includes("StreamProviderError") && errDoc.includes("boom"), "⑨错误态显式渲染(不空文档)");
   ok(errDoc.includes("错误(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
 }
+// ⑩ #25 footer:doc.context / opts.context → 正文末行一行小字;无原料不渲染
+{
+  const footerApi = makeApi({ secrets: [], env: baseEnv });
+  const { fetch: ff, calls: ffcalls } = mockFetch(async (call) => {
+    if (call.url.includes("/cgi-bin/token")) return res(200, { access_token: "AT-F", expires_in: 7200 });
+    return res(200, { errcode: 0, errmsg: "ok" });
+  });
+  setup(footerApi.api, { reply_mode: "custom", daemon_url: "http://127.0.0.1:3999", fetch: ff });
+  const ch = footerApi.calls.channels[0];
+  const texts = () => ffcalls.filter((c) => c.url.includes("/cgi-bin/message/custom/send")).map((c) => JSON.parse(c.body).text.content);
+  const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  await ch.send(
+    "dm:openid-1",
+    { version: 1, format: "brief", docId: "f1", sessionKey: "wechat:dm:openid-1", final: true, blocks: [{ type: "Text", id: "body", text: "带上下文的回复" }], context: ctx },
+    { sessionKey: "wechat:dm:openid-1" },
+  );
+  const withCtx = texts().at(-1) ?? "";
+  ok(
+    withCtx.includes("模型 deepseek/deepseek-c") &&
+      withCtx.includes("(router)") &&
+      withCtx.includes("票 tkt-42") &&
+      withCtx.includes("150→30") &&
+      withCtx.includes("¥0.0020") &&
+      withCtx.indexOf("— 模型 ") > withCtx.indexOf("带上下文的回复"),
+    "⑩带 context 的 doc → 正文末行 footer(模型/(router)/票/150→30/¥)",
+  );
+  await ch.send(
+    "dm:openid-1",
+    { version: 1, format: "brief", docId: "f2", sessionKey: "wechat:dm:openid-1", final: true, blocks: [{ type: "Text", id: "body", text: "无 context 文档" }] },
+    { sessionKey: "wechat:dm:openid-1" },
+  );
+  const noCtx = texts().at(-1) ?? "";
+  await ch.send("dm:openid-1", "纯文本无 footer");
+  const plain = texts().at(-1) ?? "";
+  ok(!noCtx.includes("— 模型 ") && plain === "纯文本无 footer", "⑩无 context 的 doc/纯文本 → 不出 footer 段");
+  await ch.send("dm:openid-1", "纯文本带 context", { context: ctx });
+  const plainCtx = texts().at(-1) ?? "";
+  ok(
+    plainCtx === "纯文本带 context\n\n— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020" && texts().length === 4,
+    "⑩纯文本 + opts.context → 同一行 footer(仍一条消息)",
+  );
+}
+
 finish();

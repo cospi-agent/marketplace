@@ -12,7 +12,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.6",
+  version: "1.0.7",
   env: [
     { name: "WECOM_CORP_ID", scope: "private", required: true, desc: "企业 ID(corp_id)" },
     { name: "WECOM_SECRET", scope: "private", required: true, secret: true, desc: "企业应用 Secret(取 access token)" },
@@ -232,7 +232,21 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
   const reportSections = new Map<string, string[]>();
 
   /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
-  function renderDoc(doc: OutputDoc): string {
+  /** #25 footer 原料(OutputDoc.context / ChatTurnContext 同词表);缺位字段=这条事实不存在。 */
+  type FooterCtx = { model?: string; alias?: string; ticketId?: string; tokensIn?: number; tokensOut?: number; costCny?: number };
+
+  /** #25 footer 原料 → 一行小字;缺位字段不写,无原料返空串(= 不渲染 footer)。 */
+  function footerOf(c?: FooterCtx): string {
+    const seg: string[] = [];
+    if (c?.model) seg.push(`模型 ${c.model}${c.alias ? ` (${c.alias})` : ""}`);
+    else if (c?.alias) seg.push(`别名 ${c.alias}`);
+    if (c?.ticketId) seg.push(`票 ${c.ticketId}`);
+    if (c?.tokensIn != null || c?.tokensOut != null) seg.push(`上下 ${c.tokensIn ?? "?"}→${c.tokensOut ?? "?"}`);
+    if (c?.costCny != null) seg.push(`¥${c.costCny.toFixed(4)}`);
+    return seg.length ? `— ${seg.join(" · ")}` : "";
+  }
+
+  function renderDoc(doc: OutputDoc, ctx?: FooterCtx): string {
     const parts: string[] = [];
     for (const b of doc.blocks) {
       switch (b.type) {
@@ -283,21 +297,25 @@ export default function setup(api: PluginApi, config: WecomConfig): void {
       }
     }
     if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    // #25 footer:正文最后一行(错误行之后),走同一次 api.redact;无原料不渲染。
+    const footer = footerOf(doc.context ?? ctx);
+    if (footer) parts.push(footer);
     return api.redact(parts.join("\n\n")).text;
   }
 
   /** 整份文档出站:无编辑面 → 渲染后发新消息(HTTP 失败原样抛=投递未确认)。 */
-  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
-    await deliverText(target, renderDoc(doc));
+  async function deliverDoc(target: string, doc: OutputDoc, ctx?: FooterCtx): Promise<void> {
+    await deliverText(target, renderDoc(doc, ctx));
   }
 
   /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 渲染后发(核心已折叠+合并,这里不重造节流)。 */
-  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+  async function sendOutput(target: string, output: OutputDoc | string, opts?: { sessionKey?: string; context?: FooterCtx }): Promise<void> {
     if (typeof output === "string") {
-      await deliverText(target, output);
+      const footer = footerOf(opts?.context);
+      await deliverText(target, footer ? `${output}\n\n${footer}` : output);
       return;
     }
-    await deliverDoc(target, output);
+    await deliverDoc(target, output, opts?.context);
   }
 
   function onWorkerReport(ev: { ticketId: string; assignmentId: string | null; body: string; sessionKey: string; ok: boolean; error?: { kind: string; message: string } }): void {

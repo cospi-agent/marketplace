@@ -239,4 +239,39 @@ function act({ id, text, from = "29:user1", convId = "conv1", convType = "person
   ok(streamedPut.length === putBefore + 2 && streamedPut.at(-1).body.includes("流2"), "⑩stream 整份快照逐个 upsert 到同一 activity");
 }
 
+// ⑪ issue#25 footer:doc.context / opts.context → 正文末行(模型/路由/票/上下文/花费);无原料一行不出
+{
+  const { fetch: ff, calls: ffcalls } = mockFetch(async (call) => {
+    if (call.url.includes("/oauth2/v2.0/token")) return res(200, { access_token: "tok-f", expires_in: 3600 });
+    return res(200, { id: "actF" });
+  });
+  const fApi = makeApi({ secrets: [], env: { TEAMS_APP_ID: "app-123", TEAMS_APP_PASSWORD: "pw-456", COSPI_TOKEN: undefined } });
+  setup(fApi.api, { fetch: ff });
+  const ch = fApi.calls.channels[0];
+  const lastText = () => (ffcalls.at(-1) ? JSON.parse(ffcalls.at(-1).body).text : "");
+  const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const footerLine = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  const doc = (over = {}) => ({ version: 1, format: "report", docId: "f1", sessionKey: "msteams:dm:conv400", final: true, blocks: [{ type: "Text", id: "body", text: "带 footer 的正文" }], ...over });
+  await ch.send("dm:conv400", doc({ context: ctx }));
+  const withFooter = lastText();
+  ok(
+    withFooter.includes("带 footer 的正文") && withFooter.includes("deepseek/deepseek-c") && withFooter.includes("(router)") && withFooter.includes("票 tkt-42") && withFooter.includes("150→30") && withFooter.includes("¥"),
+    "⑪doc.context → payload 同时含模型 id/(router)/票/150→30/¥",
+  );
+  ok(withFooter.endsWith(`\n\n${footerLine}`), "⑪footer 整行接在正文之后(\\n\\n 分栏,同一次 redact)");
+  await ch.send("dm:conv401", "纯文本回复", { context: ctx });
+  ok(lastText() === `纯文本回复\n\n${footerLine}`, "⑪纯文本回复走 opts.context 同样出 footer");
+  // 无 context:doc 与纯文本都不出 footer(无原料不渲染)
+  await ch.send("dm:conv402", doc({ docId: "f2", sessionKey: "msteams:dm:conv402" }));
+  const docNoCtx = lastText();
+  await ch.send("dm:conv402", "无 footer 纯文本");
+  const textNoCtx = lastText();
+  ok(docNoCtx.includes("带 footer 的正文") && !docNoCtx.includes("— 模型 ") && textNoCtx === "无 footer 纯文本", "⑪无 context → 不出 footer(doc 与纯文本均无 — 模型 )");
+  // stream:footer 随终稿快照的 doc.context 在渲染器里出,恰一份(不在 stream 路径重复拼)
+  const snap = (over = {}) => ({ version: 1, format: "report", docId: "liveF", sessionKey: "msteams:dm:conv403", blocks: [{ type: "Text", id: "body", text: "流式正文" }], final: false, ...over });
+  await ch.stream("dm:conv403", (async function* () { yield snap(); yield snap({ final: true, context: ctx }); })(), { sessionKey: "msteams:dm:conv403" });
+  const streamOut = lastText();
+  ok(streamOut.endsWith(footerLine) && streamOut.split("— 模型 ").length === 2, "⑪stream 终稿快照带 context → footer 恰出现一次(不重复拼)");
+}
+
 finish();

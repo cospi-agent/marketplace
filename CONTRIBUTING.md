@@ -86,7 +86,7 @@ cd templates/plugin && COSPI_ROOT=<cospi 仓库检出> node test.mjs
 | --- | --- | --- |
 | `submit` | `api.submit` / `api.findTicket` / `api.getTicket` / `api.closeTicket` | 派单建票、外部来源归并去重、取票/关单(跨节点委派防环) |
 | `cron` | `api.every(seconds, job)` | 定时任务(下次触发持久化,重启不重跑) |
-| `channel` | `api.channel({name, manifest_version: 2, send, stream?, caps, capabilities, …})` | 注册 IM 渠道(输出契约 v2:单形态 `send(OutputDoc \| string)`、`caps.formats` 显式、`stream` 只吃整份快照),返回 ingest 入站函数 |
+| `channel` | `api.channel({name, manifest_version: 2, send, stream?, caps, capabilities, …})` | 注册 IM 渠道(输出契约 v2:单形态 `send(OutputDoc \| string)`、`caps.formats` 显式、`stream` 只吃整份快照);footer 原料随 `doc.context` / `opts.context` 带出,渠道只读不查库(marketplace#25),返回 ingest 入站函数 |
 | `effect` | `api.effect` / `api.onEffect` | 幂等出站效果队列(`once_key` 去重,失败退避重试) |
 | `events` | `api.onEvent(fn)` | 订阅共享事件总线域事件(`stage.changed`、`family:action` 等) |
 | `http` | `api.http({method, path, handler})` | daemon 挂 `/v1/plugin/<name>/<path>` 入站路由(webhook 等) |

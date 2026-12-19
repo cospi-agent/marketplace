@@ -8,10 +8,24 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** #25 footer 原料(OutputDoc.context / ChatTurnContext 同词表);缺位字段=没这条事实,不编数。 */
+type FooterCtx = { model?: string; alias?: string; ticketId?: string; tokensIn?: number; tokensOut?: number; costCny?: number };
+
+/** #25 footer 原料 → 一行小字；缺位字段不写，无原料返空串（= 不渲染 footer）。 */
+function footerOf(c?: FooterCtx): string {
+  const seg: string[] = [];
+  if (c?.model) seg.push(`模型 ${c.model}${c.alias ? ` (${c.alias})` : ""}`);
+  else if (c?.alias) seg.push(`别名 ${c.alias}`);
+  if (c?.ticketId) seg.push(`票 ${c.ticketId}`);
+  if (c?.tokensIn != null || c?.tokensOut != null) seg.push(`上下 ${c.tokensIn ?? "?"}→${c.tokensOut ?? "?"}`);
+  if (c?.costCny != null) seg.push(`¥${c.costCny.toFixed(4)}`);
+  return seg.length ? `— ${seg.join(" · ")}` : "";
+}
+
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.6",
+  version: "1.0.7",
   env: [
     { name: "MM_BOT_TOKEN", scope: "private", required: false, secret: true, desc: "Bot 账号令牌(出站发帖用)" },
     { name: "MM_OUTGOING_TOKEN", scope: "private", required: false, secret: true, desc: "Outgoing Webhook 验签 token(未配一律 401)" },
@@ -190,8 +204,8 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
   const liveCards = new Map<string, { target: string; postId: string }>();
   const reportSections = new Map<string, string[]>();
 
-  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
-  function renderDoc(doc: OutputDoc): string {
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,footer(#25)作末行进同一次 redact,不静默。 */
+  function renderDoc(doc: OutputDoc, ctx?: FooterCtx): string {
     const parts: string[] = [];
     for (const b of doc.blocks) {
       switch (b.type) {
@@ -242,16 +256,18 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
       }
     }
     if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    const footer = footerOf(doc.context ?? ctx); // #25:footer 原料取 doc.context,缺省回退 opts.context;无原料不渲染
+    if (footer) parts.push(footer);
     return api.redact(parts.join("\n\n")).text;
   }
 
   /** 整份文档出站:同 (target,sessionKey) 复用同一 post 就地替换(PUT /posts/{id});更新失败/无句柄 → 降级新消息。 */
-  async function deliverDoc(target: string, doc: OutputDoc, sessionKey?: string): Promise<void> {
+  async function deliverDoc(target: string, doc: OutputDoc, sessionKey?: string, ctx?: FooterCtx): Promise<void> {
     const at = target.indexOf(":");
     const id = at > 0 ? target.slice(at + 1) : "";
     if (!id) throw new Error(`mattermost: bad target "${target}" (want dm:<channel_id>|group:<channel_id>)`);
     if (!botToken) throw new Error("mattermost: MM_BOT_TOKEN 未配置,无法出站");
-    const text = renderDoc(doc);
+    const text = renderDoc(doc, ctx);
     const key = sessionKey ?? doc.sessionKey ?? target;
     const prev = liveCards.get(key);
     if (prev && prev.target === target) {
@@ -282,17 +298,19 @@ export default function setup(api: PluginApi, config: MattermostConfig): void {
     }
   }
 
-  /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 走 deliverDoc(同会话 upsert)。 */
-  async function sendOutput(target: string, output: OutputDoc | string, opts?: { sessionKey?: string }): Promise<void> {
+  /** api.channel 单形态 send:纯文本直发(补 footer);整份 OutputDoc 走 deliverDoc(同会话 upsert)。 */
+  async function sendOutput(target: string, output: OutputDoc | string, opts?: { sessionKey?: string; context?: FooterCtx }): Promise<void> {
     if (typeof output === "string") {
-      await deliverText(target, output);
+      const footer = footerOf(opts?.context); // #25:纯文本回复的 footer 原料只可能来自 opts.context
+      await deliverText(target, footer ? `${output}\n\n${footer}` : output);
       return;
     }
-    await deliverDoc(target, output, opts?.sessionKey);
+    await deliverDoc(target, output, opts?.sessionKey, opts?.context);
   }
 
-  /** 实时面(#128/#129):只吃整份快照(核心已折叠+按节拍合并,这里不重造节流);每个快照整份替换同一 post。 */
-  async function streamDocs(target: string, snapshots: AsyncIterable<OutputDoc>, opts?: { sessionKey?: string }): Promise<void> {
+  /** 实时面(#128/#129):只吃整份快照(核心已折叠+按节拍合并,这里不重造节流);每个快照整份替换同一 post。
+   *  footer(#25)随快照自身 doc.context 在 renderDoc 里出(终稿快照才带 context),这里不再另拼一份。 */
+  async function streamDocs(target: string, snapshots: AsyncIterable<OutputDoc>, opts?: { sessionKey?: string; context?: FooterCtx }): Promise<void> {
     for await (const doc of snapshots) await deliverDoc(target, doc, opts?.sessionKey);
   }
 

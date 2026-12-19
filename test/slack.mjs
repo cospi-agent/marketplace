@@ -283,6 +283,28 @@ async function fire(payload, { ts, sig } = {}) {
   await ch.stream("dm:C300", (async function* () { yield snap("流1"); yield snap("流2"); })(), { sessionKey: key });
   const streamedUpdates = ccalls.filter((c) => c.url.includes("chat.update"));
   ok(streamedUpdates.length === updateBefore + 2 && streamedUpdates.at(-1).body.includes("流2"), "⑩stream 整份快照逐个 upsert 到同一消息");
+  // ⑪ #25 footer:doc.context 五事实进同一条消息正文末行(同一次 redact);无 context 不渲染空 footer;纯文本 opts.context 同渲染
+  const fctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  await ch.send("dm:C302", { version: 1, format: "report", docId: "f1", sessionKey: "slack:dm:C302", final: true, blocks: [{ type: "Text", id: "body", text: "带 footer" }], context: fctx });
+  const withFooter = JSON.parse(ccalls.filter((c) => c.url.includes("chat.postMessage") && c.body.includes('"C302"')).at(-1).body).text;
+  ok(
+    withFooter.includes("deepseek/deepseek-c") && withFooter.includes("(router)") && withFooter.includes("票 tkt-42") && withFooter.includes("150→30") && withFooter.includes("¥"),
+    "⑪渠道 footer:doc.context 五事实(模型/别名/票/上下文/花费)在正文末行且不单独成条",
+  );
+  await ch.send("dm:C303", { version: 1, format: "report", docId: "f2", sessionKey: "slack:dm:C303", final: true, blocks: [{ type: "Text", id: "body", text: "无原料" }] });
+  await ch.send("dm:C303", "纯文本无 context", { sessionKey: "slack:dm:C303" });
+  const noFooter = ccalls.filter((c) => c.url.includes("chat.postMessage") && c.body.includes('"C303"')).map((c) => JSON.parse(c.body).text);
+  ok(noFooter.length === 2 && noFooter.every((t) => !t.includes("— 模型 ")), "⑪无 context(doc/纯文本)→ 不渲染 footer(无 `— 模型 ` 段)");
+  await ch.send("dm:C304", "纯文本带 context", { sessionKey: "slack:dm:C304", context: fctx });
+  const textFooter = JSON.parse(ccalls.filter((c) => c.url.includes("chat.postMessage") && c.body.includes('"C304"')).at(-1).body).text;
+  ok(textFooter.endsWith("\n\n— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020"), "⑪纯文本支路:opts.context → 同一行 footer 接在回复末尾");
+  // stream 面:无 context 的中间快照不出 footer,带 context 的终稿快照整卡替换带 footer
+  await ch.stream("dm:C305", (async function* () {
+    yield { version: 1, format: "report", docId: "live2", sessionKey: "slack:dm:C305", final: false, blocks: [{ type: "Text", id: "body", text: "中间快照" }] };
+    yield { version: 1, format: "report", docId: "live2", sessionKey: "slack:dm:C305", final: true, blocks: [{ type: "Text", id: "body", text: "终稿快照" }], context: fctx };
+  })(), { sessionKey: "slack:dm:C305" });
+  const streamPayloads = ccalls.filter((c) => (c.url.includes("chat.postMessage") || c.url.includes("chat.update")) && c.body.includes('"C305"')).map((c) => JSON.parse(c.body).text);
+  ok(streamPayloads.length === 2 && !streamPayloads[0].includes("— 模型 ") && streamPayloads[1].endsWith("\n\n— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020"), "⑪stream:无 context 的中间快照不出 footer,带 context 的终稿快照整卡替换带 footer");
 }
 
 finish();

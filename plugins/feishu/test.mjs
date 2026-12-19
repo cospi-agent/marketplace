@@ -282,4 +282,51 @@ await send("oc1", `回复 ${SECRET}`);
   const streamed = texts().slice(beforeStream);
   ok(streamed.length === 3 && streamed[0].includes("第一版") && streamed[1].includes("第二版") && streamed[2].includes("终稿"), `⑩stream 整份快照逐变投递(同文跳过):${streamed.length} 条`);
 }
+
+// ⑪ issue#25 footer:doc.context / opts.context → 文本卡正文末行(模型/路由/票/上下文/花费),8000 截断之前;无原料一行不出
+{
+  const { fetch: ff, calls: ffcalls } = mockFetch((call) => {
+    if (call.url.endsWith("/callback/ws/endpoint")) return res(200, { code: 0, data: { URL: WS_URL, ClientConfig: { PingInterval: 120, ReconnectInterval: 120, ReconnectNonce: 0 } } });
+    if (call.url.endsWith("/tenant_access_token/internal")) return res(200, { code: 0, tenant_access_token: "tt-f", expire: 7200 });
+    return res(200, { code: 0, msg: "ok", data: {} });
+  });
+  const { factory: fws } = makeFakeWs();
+  const fApi = makeApi({ secrets: [SECRET], env: { FEISHU_APP_ID: "aid", FEISHU_APP_SECRET: "asec", BRIDGE_AUTH: undefined } });
+  setup(fApi.api, { fetch: ff, ws_factory: fws });
+  await flush();
+  const ch = fApi.calls.channels[0];
+  const lastCard = () => {
+    const c = ffcalls.filter((x) => x.url.includes("/open-apis/im/v1/messages")).at(-1);
+    return c ? JSON.parse(JSON.parse(c.body).content).text : "";
+  };
+  const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const footerLine = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  await ch.send("oc-footer", {
+    version: 1,
+    format: "report",
+    docId: "f1",
+    sessionKey: "feishu:oc-footer",
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "带 footer 的正文" }],
+    context: ctx,
+  });
+  const card = lastCard();
+  ok(
+    card.includes("带 footer 的正文") && card.includes("deepseek/deepseek-c") && card.includes("(router)") && card.includes("票 tkt-42") && card.includes("150→30") && card.includes("¥"),
+    "⑪doc.context → 文本卡正文同时含模型 id/(router)/票/150→30/¥",
+  );
+  ok(card.endsWith(`\n\n${footerLine}`), "⑪footer 是卡片正文末行(8000 截断之前入正文,同一次 redact)");
+  await ch.send("oc-footer", "纯文本回复", { context: ctx });
+  ok(lastCard() === `纯文本回复\n\n${footerLine}`, "⑪纯文本回复走 opts.context 同样出 footer");
+  // 无 context:doc 与纯文本都不出 footer(无原料不渲染)
+  await ch.send("oc-footer", { version: 1, format: "report", docId: "f2", sessionKey: "feishu:oc-footer", final: true, blocks: [{ type: "Text", id: "body", text: "无 footer 正文" }] });
+  const docNoCtx = lastCard();
+  await ch.send("oc-footer", "无 footer 纯文本");
+  const textNoCtx = lastCard();
+  ok(docNoCtx.includes("无 footer 正文") && !docNoCtx.includes("— 模型 ") && textNoCtx === "无 footer 纯文本", "⑪无 context → 不出 footer(doc 与纯文本均无 — 模型 )");
+  // 超 8000:footer 已在正文末行,截断沿用 8000 上限并带显式 … 标记(不静默)
+  await ch.send("oc-long", { version: 1, format: "report", docId: "f3", sessionKey: "feishu:oc-long", final: true, blocks: [{ type: "Text", id: "body", text: "长".repeat(9000) }], context: ctx });
+  const longCard = lastCard();
+  ok(longCard.length === 8000 && longCard.endsWith("…"), "⑪超 8000 截断带显式 … 标记(非静默截断)");
+}
 finish();

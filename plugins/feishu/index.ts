@@ -32,6 +32,20 @@ type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
 
+/** #25 footer 原料(OutputDoc.context / ChatTurnContext 同词表);缺位字段=没这条事实,不编数。 */
+type FooterCtx = { model?: string; alias?: string; ticketId?: string; tokensIn?: number; tokensOut?: number; costCny?: number };
+
+/** #25 footer 原料 → 一行小字；缺位字段不写，无原料返空串（= 不渲染 footer）。 */
+function footerOf(c?: FooterCtx): string {
+  const seg: string[] = [];
+  if (c?.model) seg.push(`模型 ${c.model}${c.alias ? ` (${c.alias})` : ""}`);
+  else if (c?.alias) seg.push(`别名 ${c.alias}`);
+  if (c?.ticketId) seg.push(`票 ${c.ticketId}`);
+  if (c?.tokensIn != null || c?.tokensOut != null) seg.push(`上下 ${c.tokensIn ?? "?"}→${c.tokensOut ?? "?"}`);
+  if (c?.costCny != null) seg.push(`¥${c.costCny.toFixed(4)}`);
+  return seg.length ? `— ${seg.join(" · ")}` : "";
+}
+
 /** 可注入 WebSocket 面(测试零网络):窄结构,缺省 globalThis.WebSocket(二进制帧)。 */
 interface WSLike {
   readyState: number;
@@ -45,7 +59,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.6",
+  version: "1.0.7",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
@@ -248,10 +262,13 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   /** chat_id -> latest inbound message_id, so replies thread under it. */
   const lastMsg = new Map<string, string>();
 
-  /** 出站:优先挂线程回复,失败回退 chat 发(纯文本/整份文档渲染后共用同一出站面;发后不可编辑)。 */
+  /** 出站:优先挂线程回复,失败回退 chat 发(纯文本/整份文档渲染后共用同一出站面;发后不可编辑)。
+   *  footer(#25)已是卡片正文末行(renderDoc 末 part / 纯文本拼尾),进正文后再按 8000 截断;超限给显式 … 标记,不静默。 */
   async function deliverText(target: string, text: string): Promise<void> {
     const tok = await getToken();
-    const content = JSON.stringify({ text: scrub(text).slice(0, 8000) });
+    const scrubbed = scrub(text);
+    const clipped = scrubbed.length > 8000 ? `${scrubbed.slice(0, 7999)}…` : scrubbed;
+    const content = JSON.stringify({ text: clipped });
     const mid = lastMsg.get(target);
     if (mid) {
       try {
@@ -270,8 +287,8 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。
   const reportSections = new Map<string, string[]>();
 
-  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,不静默。 */
-  function renderDoc(doc: OutputDoc): string {
+  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,footer(#25)作末行进同一次 redact,不静默。 */
+  function renderDoc(doc: OutputDoc, ctx?: FooterCtx): string {
     const parts: string[] = [];
     for (const b of doc.blocks) {
       switch (b.type) {
@@ -322,24 +339,28 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
       }
     }
     if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    const footer = footerOf(doc.context ?? ctx); // #25:footer 原料取 doc.context,缺省回退 opts.context;无原料不渲染
+    if (footer) parts.push(footer);
     return api.redact(parts.join("\n\n")).text;
   }
 
   /** 整份文档出站:无编辑面 → 渲染后交 deliverText,HTTP/业务码失败原样抛(投递未确认)。 */
-  async function deliverDoc(target: string, doc: OutputDoc): Promise<void> {
-    await deliverText(target, renderDoc(doc));
+  async function deliverDoc(target: string, doc: OutputDoc, ctx?: FooterCtx): Promise<void> {
+    await deliverText(target, renderDoc(doc, ctx));
   }
 
-  /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 渲染后发(核心已折叠+合并,这里不重造节流)。 */
-  async function sendOutput(target: string, output: OutputDoc | string): Promise<void> {
+  /** api.channel 单形态 send:纯文本直发(补 footer);整份 OutputDoc 渲染后发(核心已折叠+合并,这里不重造节流)。 */
+  async function sendOutput(target: string, output: OutputDoc | string, opts?: { sessionKey?: string; context?: FooterCtx }): Promise<void> {
     if (typeof output === "string") {
-      await deliverText(target, output);
+      const footer = footerOf(opts?.context); // #25:纯文本回复的 footer 原料只可能来自 opts.context
+      await deliverText(target, footer ? `${output}\n\n${footer}` : output);
       return;
     }
-    await deliverDoc(target, output);
+    await deliverDoc(target, output, opts?.context);
   }
 
-  /** 实时面(#128/#129,可选):只吃整份快照(核心已折叠+按节拍合并,这里不重造节流);发后不可编辑 → 渲染有变的快照各发一条新消息承载最新整份文档(同文跳过)。 */
+  /** 实时面(#128/#129,可选):只吃整份快照(核心已折叠+按节拍合并,这里不重造节流);发后不可编辑 → 渲染有变的快照各发一条新消息承载最新整份文档(同文跳过)。
+   *  footer(#25)随快照自身 doc.context 在 renderDoc 里出(终稿快照才带 context),这里不再另拼一份。 */
   async function streamDocs(target: string, snapshots: AsyncIterable<OutputDoc>): Promise<void> {
     let prev = "";
     for await (const doc of snapshots) {

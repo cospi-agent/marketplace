@@ -102,6 +102,21 @@ async function stopAll() {
   })());
   const streamed = feishu.texts().slice(beforeStream);
   ok(streamed.length === 2 && streamed[0].includes("第一版") && streamed[1].includes("第二版"), `①feishu.stream 整份快照 upsert(同文跳过,得 ${streamed.length} 条)`);
+
+  // footer(marketplace#25 / 主仓 #144/#145):doc.context 五事实进正文末行;无 context 不渲染;stream 中间快照不出 footer
+  const fctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const wantFooter = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  await line.ch.send("dm:U1", doc("带上下文", { sessionKey: "line:dm:U1", context: fctx }));
+  ok((line.texts().at(-1) ?? "").includes("带上下文") && (line.texts().at(-1) ?? "").endsWith(wantFooter), `①line.send(doc.context)→ footer 落正文末行:${line.texts().at(-1)}`);
+  await line.ch.send("dm:U1", doc("无上下文", { sessionKey: "line:dm:U1" }));
+  ok(!(line.texts().at(-1) ?? "").includes("— 模型 "), "①line:无 context 不渲染 footer");
+  const beforeF = feishu.texts().length;
+  await feishu.ch.stream("oc-footer", (async function* () {
+    yield snap("中间快照");
+    yield doc("终稿", { docId: "live-f", sessionKey: "feishu:oc-footer", final: true, context: fctx });
+  })());
+  const fStreams = feishu.texts().slice(beforeF);
+  ok(fStreams.length === 2 && !fStreams[0].includes("— 模型 ") && fStreams[1].endsWith(wantFooter), `①feishu.stream:中间快照无 footer,带 context 终稿快照末行出 footer:${JSON.stringify(fStreams)}`);
 }
 
 // ───────────────────────── ② 主仓消费段:真 ChannelManager 四段降级 + output.degraded ─────────────────────────

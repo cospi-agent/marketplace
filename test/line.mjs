@@ -260,4 +260,44 @@ state.identities = [{ provider: "line", external_id: "U1", person_id: "pU1" }];
   ok(errDoc.includes("执行出错") && errDoc.includes("错误(StreamProviderError): boom"), "⑨错误态显式渲染(kind: message,不空不静默)");
 }
 
+// ⑩ #25 footer:doc.context / opts.context → 正文末行一行小字;无原料不渲染
+{
+  const footerApi = makeApi({ secrets: [], env: { LINE_CHANNEL_SECRET: CH_SECRET, LINE_CHANNEL_ACCESS_TOKEN: CH_ACCESS, COSPI_TOKEN: undefined } });
+  const { fetch: ff, calls: ffcalls } = mockFetch(async () => res(200, {}));
+  setup(footerApi.api, { fetch: ff });
+  const ch = footerApi.calls.channels[0];
+  const outTexts = () => ffcalls.filter((c) => c.url.includes("/v2/bot/message/")).map((c) => JSON.parse(c.body).messages?.[0]?.text ?? "");
+  const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  await ch.send(
+    "dm:U400",
+    { version: 1, format: "brief", docId: "f1", sessionKey: "line:dm:U400", final: true, blocks: [{ type: "Text", id: "body", text: "带上下文的回复" }], context: ctx },
+    { sessionKey: "line:dm:U400" },
+  );
+  const withCtx = outTexts().at(-1) ?? "";
+  ok(
+    withCtx.includes("模型 deepseek/deepseek-c") &&
+      withCtx.includes("(router)") &&
+      withCtx.includes("票 tkt-42") &&
+      withCtx.includes("150→30") &&
+      withCtx.includes("¥0.0020") &&
+      withCtx.indexOf("— 模型 ") > withCtx.indexOf("带上下文的回复"),
+    "⑩带 context 的 doc → 正文末行 footer(模型/(router)/票/150→30/¥)",
+  );
+  await ch.send(
+    "dm:U400",
+    { version: 1, format: "brief", docId: "f2", sessionKey: "line:dm:U400", final: true, blocks: [{ type: "Text", id: "body", text: "无 context 文档" }] },
+    { sessionKey: "line:dm:U400" },
+  );
+  const noCtx = outTexts().at(-1) ?? "";
+  await ch.send("dm:U400", "纯文本无 footer");
+  const plain = outTexts().at(-1) ?? "";
+  ok(!noCtx.includes("— 模型 ") && plain === "纯文本无 footer", "⑩无 context 的 doc/纯文本 → 不出 footer 段");
+  await ch.send("dm:U400", "纯文本带 context", { context: ctx });
+  const plainCtx = outTexts().at(-1) ?? "";
+  ok(
+    plainCtx === "纯文本带 context\n\n— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020" && outTexts().length === 4,
+    "⑩纯文本 + opts.context → 同一行 footer(仍一条消息)",
+  );
+}
+
 finish();

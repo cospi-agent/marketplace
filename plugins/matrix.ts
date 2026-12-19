@@ -11,7 +11,7 @@ type FetchLike = (
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.6",
+  version: "1.0.7",
   env: [
     { name: "MATRIX_ACCESS_TOKEN", scope: "private", required: true, secret: true, desc: "访问令牌(access_token,/sync 与发送鉴权)" },
     { name: "COSPI_TOKEN", scope: "shared", required: false, secret: true, desc: "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" },
@@ -54,6 +54,16 @@ interface SyncResp {
 }
 
 type RawReq = { headers: Record<string, unknown>; [Symbol.asyncIterator](): AsyncIterator<Buffer | string> };
+/** #25 footer 原料 → 一行小字;缺位字段不写,无原料返空串(= 不渲染 footer)。 */
+function footerOf(c?: { model?: string; alias?: string; ticketId?: string; tokensIn?: number; tokensOut?: number; costCny?: number }): string {
+  const seg: string[] = [];
+  if (c?.model) seg.push(`模型 ${c.model}${c.alias ? ` (${c.alias})` : ""}`);
+  else if (c?.alias) seg.push(`别名 ${c.alias}`);
+  if (c?.ticketId) seg.push(`票 ${c.ticketId}`);
+  if (c?.tokensIn != null || c?.tokensOut != null) seg.push(`上下 ${c.tokensIn ?? "?"}→${c.tokensOut ?? "?"}`);
+  if (c?.costCny != null) seg.push(`¥${c.costCny.toFixed(4)}`);
+  return seg.length ? `— ${seg.join(" · ")}` : "";
+}
 
 /**
  * matrix 渠道插件:Matrix Client-Server API 零 SDK 入站(GET /sync 长轮询)+ 房间发消息出站。
@@ -268,6 +278,8 @@ export default function setup(api: PluginApi, config: MatrixConfig): void {
       }
     }
     if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    const footer = footerOf(doc.context);
+    if (footer) parts.push(footer);
     return api.redact(parts.join("\n\n")).text;
   }
 
@@ -307,9 +319,14 @@ export default function setup(api: PluginApi, config: MatrixConfig): void {
   }
 
   /** api.channel 单形态 send:纯文本直发;整份 OutputDoc 走 deliverDoc(同会话 upsert)。 */
-  async function sendOutput(target: string, output: OutputDoc | string, opts?: { sessionKey?: string }): Promise<void> {
+  async function sendOutput(
+    target: string,
+    output: OutputDoc | string,
+    opts?: { sessionKey?: string; context?: { model?: string; alias?: string; ticketId?: string; tokensIn?: number; tokensOut?: number; costCny?: number } },
+  ): Promise<void> {
     if (typeof output === "string") {
-      await deliverText(target, output);
+      const footer = footerOf(opts?.context);
+      await deliverText(target, footer ? `${output}\n\n${footer}` : output);
       return;
     }
     await deliverDoc(target, output, opts?.sessionKey);

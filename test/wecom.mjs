@@ -318,5 +318,17 @@ ok(tokenFetches === 1, `access_token 按 expires_in 缓存,多轮 send 只取一
   const errDoc = texts().at(-1) ?? "";
   ok(errDoc.includes("执行出错") && errDoc.includes("StreamProviderError") && errDoc.includes("boom"), "⑨错误态显式渲染(不空文档)");
   ok(errDoc.includes("错误(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
+  // ⑩ #25 footer:doc.context 五事实(模型/别名/票/上下文/花费)进正文末行;无 context 不渲染空 footer;纯文本 opts.context 同渲染
+  const fctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const wantFooter = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  await ch.send("dm:77", { version: 1, format: "report", docId: "f1", sessionKey: "wecom:dm:77", final: true, blocks: [{ type: "Text", id: "body", text: "带 footer" }], context: fctx }, { sessionKey: "wecom:dm:77" });
+  const withFooter = texts().at(-1) ?? "";
+  ok(withFooter.includes("deepseek/deepseek-c") && withFooter.includes("(router)") && withFooter.includes("票 tkt-42") && withFooter.includes("150→30") && withFooter.includes("¥") && withFooter.endsWith(wantFooter), "⑩渠道 footer:doc.context 五事实在正文末行(不单独成条)");
+  await ch.send("dm:78", { version: 1, format: "report", docId: "f2", sessionKey: "wecom:dm:78", final: true, blocks: [{ type: "Text", id: "body", text: "无原料" }] }, { sessionKey: "wecom:dm:78" });
+  await ch.send("dm:78", "纯文本无 context", { sessionKey: "wecom:dm:78" });
+  const noFooter = texts().slice(-2);
+  ok(noFooter.length === 2 && noFooter.every((t) => !t.includes("— 模型 ") && !t.includes(wantFooter)), "⑩无 context(doc/纯文本)→ 不渲染 footer");
+  await ch.send("dm:79", "纯文本带 context", { sessionKey: "wecom:dm:79", context: fctx });
+  ok((texts().at(-1) ?? "").endsWith(`\n\n${wantFooter}`), "⑩纯文本支路:opts.context → 同一行 footer 接在回复末尾");
 }
 finish();

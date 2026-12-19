@@ -244,5 +244,17 @@ await delay(5);
   });
   const errDoc = outTexts().at(-1) ?? "";
   ok(errDoc.includes("执行出错") && errDoc.includes("错误(StreamProviderError): boom"), "⑨错误态显式渲染(kind: message,不空不静默)");
+  // ⑩ #25 footer:doc.context 五事实(模型/别名/票/上下文/花费)进正文末行;无 context 不渲染空 footer;纯文本 opts.context 同渲染
+  const fctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const wantFooter = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  await ch.send("dm:bob", { version: 1, format: "report", docId: "f1", sessionKey: "twitch:dm:bob", final: true, blocks: [{ type: "Text", id: "body", text: "带 footer" }], context: fctx }, { sessionKey: "twitch:dm:bob" });
+  const withFooter = outTexts().at(-1) ?? "";
+  ok(withFooter.includes("deepseek/deepseek-c") && withFooter.includes("(router)") && withFooter.includes("票 tkt-42") && withFooter.includes("150→30") && withFooter.includes("¥") && withFooter.endsWith(wantFooter), "⑩渠道 footer:doc.context 五事实在正文末行(不单独成条)");
+  await ch.send("dm:bob", { version: 1, format: "report", docId: "f2", sessionKey: "twitch:dm:bob", final: true, blocks: [{ type: "Text", id: "body", text: "无原料" }] }, { sessionKey: "twitch:dm:bob" });
+  await ch.send("dm:bob", "纯文本无 context", { sessionKey: "twitch:dm:bob" });
+  const noFooter = outTexts().slice(-2);
+  ok(noFooter.length === 2 && noFooter.every((t) => !t.includes("— 模型 ") && !t.includes(wantFooter)), "⑩无 context(doc/纯文本)→ 不渲染 footer");
+  await ch.send("dm:bob", "纯文本带 context", { sessionKey: "twitch:dm:bob", context: fctx });
+  ok((outTexts().at(-1) ?? "").endsWith(`\n\n${wantFooter}`), "⑩纯文本支路:opts.context → 同一行 footer 接在回复末尾");
 }
 finish();

@@ -273,4 +273,52 @@ ok(fcalls.filter((c) => c.url === TOKEN_URL).length === 2, "op:9 弃 token 缓�
   ok(errDoc.includes("执行出错") && errDoc.includes("StreamProviderError") && errDoc.includes("boom"), "⑨错误态显式渲染(不空文档)");
   ok(errDoc.includes("错误(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
 }
+
+// ⑩ issue#25 footer:doc.context / opts.context → 正文末行(模型/路由/票/上下文/花费);无原料一行不出;分片时留在最后一片正文
+{
+  const { fetch: qf, calls: qcalls } = mockFetch(async (call) => {
+    if (call.url === TOKEN_URL) return res(200, { access_token: "tok-f", expires_in: 7200 });
+    return res(200, { id: "sent" });
+  });
+  const { factory: qfw } = makeFakeWs();
+  const qApi = makeApi({ secrets: [SECRET], env: { QQBOT_APP_ID: "aid", QQBOT_APP_SECRET: "asec", BRIDGE_AUTH: undefined } });
+  setup(qApi.api, { sandbox: true, fetch: qf, ws_factory: qfw });
+  await delay(5);
+  const ch = qApi.calls.channels[0];
+  const sent = () => qcalls.filter((c) => c.url.includes("/v2/users/")).map((c) => JSON.parse(c.body).content);
+  const lastContent = () => sent().at(-1) ?? "";
+  const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
+  const footerLine = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
+  await ch.send("c2c:ou9", {
+    version: 1,
+    format: "report",
+    docId: "f1",
+    sessionKey: "qqbot:c2c:ou9",
+    final: true,
+    blocks: [{ type: "Text", id: "body", text: "带 footer 的正文" }],
+    context: ctx,
+  });
+  const withFooter = lastContent();
+  ok(
+    withFooter.includes("带 footer 的正文") && withFooter.includes("deepseek/deepseek-c") && withFooter.includes("(router)") && withFooter.includes("票 tkt-42") && withFooter.includes("150→30") && withFooter.includes("¥"),
+    "⑩doc.context → payload 同时含模型 id/(router)/票/150→30/¥",
+  );
+  ok(withFooter.endsWith(`\n\n${footerLine}`), "⑩footer 整行接在正文之后(\\n\\n 分栏,同一次 redact)");
+  await ch.send("c2c:ou9", "纯文本回复", { context: ctx });
+  ok(lastContent() === `纯文本回复\n\n${footerLine}`, "⑩纯文本回复走 opts.context 同样出 footer");
+  // 无 context:doc 与纯文本都不出 footer(无原料不渲染)
+  await ch.send("c2c:ou8", { version: 1, format: "report", docId: "f2", sessionKey: "qqbot:c2c:ou8", final: true, blocks: [{ type: "Text", id: "body", text: "无 footer 正文" }] });
+  const docNoCtx = lastContent();
+  await ch.send("c2c:ou8", "无 footer 纯文本");
+  const textNoCtx = lastContent();
+  ok(docNoCtx.includes("无 footer 正文") && !docNoCtx.includes("— 模型 ") && textNoCtx === "无 footer 纯文本", "⑩无 context → 不出 footer(doc 与纯文本均无 — 模型 )");
+  // 超 1800 分片:footer 完整落在最后一片正文里(不单独成一条消息、不被拦腰切断)
+  const before = sent().length;
+  await ch.send("c2c:ou7", { version: 1, format: "report", docId: "f3", sessionKey: "qqbot:c2c:ou7", final: true, blocks: [{ type: "Text", id: "body", text: "x".repeat(1800) }], context: ctx });
+  const chunks = sent().slice(before);
+  ok(
+    chunks.length === 2 && chunks[1].length <= 1800 && chunks[1].endsWith(`\n\n${footerLine}`) && !chunks[1].startsWith("— 模型"),
+    "⑩超 1800 分片:footer 完整落在最后一片正文里(不单独成一条消息)",
+  );
+}
 finish();

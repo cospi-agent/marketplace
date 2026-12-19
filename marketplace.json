@@ -128,7 +128,7 @@
     },
     {
       "name": "custom-channel-bridge",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "BRIDGE_INBOUND_SECRET", "scope": "private", "required": true, "secret": true, "desc": "入站 HMAC 验签密钥(inbound_secret)" },
         { "name": "BRIDGE_OUTBOUND_URL", "scope": "private", "required": true, "secret": true, "desc": "出站投递地址(outbound_url,泄露即等于投递权)" },
@@ -146,11 +146,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/custom-channel-bridge.ts",
-      "sha256": "ca50166fd1cb59adbc62778e8481e8157264993a8f240c5f7cad4a86dfd20c2c"
+      "sha256": "c7df68e1c5a77e63a2063f91571c97879d4364c6667e14aade74b71fb2031184"
     },
     {
       "name": "telegram",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "TELEGRAM_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot API 令牌(BotFather 签发)" },
         { "name": "TELEGRAM_WEBHOOK_SECRET", "scope": "private", "required": false, "secret": true, "desc": "webhook 验签密钥(未配一律 401;polling 模式不用)" },
@@ -168,11 +168,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/telegram.ts",
-      "sha256": "11f71a0fb57455f29befc0e7c8e2b8262a6e2bce31fe195247f84b7d08fcc869"
+      "sha256": "627a05eeeab277e3966a6b859f5a7609aca39c877df5e9dcf1489d0951210bbf"
     },
     {
       "name": "discord",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "DISCORD_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot Token(Gateway 连接与出站)" },
         { "name": "DISCORD_PUBLIC_KEY", "scope": "private", "required": false, "desc": "Developer Portal 应用公钥(interactions 验签,未配一律 401)" },
@@ -193,11 +193,11 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/discord.ts",
-      "sha256": "6c4f76d27ec4fdc11fa8c7582bf12485411a33a398dbaebe2cd6d689b54722ef"
+      "sha256": "1bee9e1ae7cb41d5fda61cca88f164a9d71d110ad3dff286d89bbdc898f1ddd8"
     },
     {
       "name": "slack",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "SLACK_BOT_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Bot Token(Events 订阅与出站)" },
         { "name": "SLACK_SIGNING_SECRET", "scope": "private", "required": true, "secret": true, "desc": "请求签名密钥(signing_secret,验签)" },
@@ -215,11 +215,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/slack.ts",
-      "sha256": "f8e1326abf56eb71372b41e79390209fe574282fc3042349bc96a07eeed68bc1"
+      "sha256": "b1083f3aad3d85496d3ba1219b4276abf2ac4ec7b7a9aee1a9b74ca3ff78bb74"
     },
     {
       "name": "wecom",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "WECOM_CORP_ID", "scope": "private", "required": true, "desc": "企业 ID(corp_id)" },
         { "name": "WECOM_SECRET", "scope": "private", "required": true, "secret": true, "desc": "企业应用 Secret(取 access token)" },
@@ -239,11 +239,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/wecom.ts",
-      "sha256": "aae105405053329cfcc5201bbffb830502de16ebb8090e1806c5196559cb25c5"
+      "sha256": "a6e90bf82fff2982c9e90f928c8f47b3b35d9b28095b8d2aa401476f1284f30a"
     },
     {
       "name": "matrix",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "MATRIX_ACCESS_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "访问令牌(access_token,/sync 与发送鉴权)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -262,11 +262,11 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/matrix.ts",
-      "sha256": "d06c42291cc87af891f452ca9a79e1567456af26e52902f5acb719ff14b24ba8"
+      "sha256": "65332e2211eb26a9935862806badacbcff3a306a78f999aa66ed44978cd863b2"
     },
     {
       "name": "signal",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
       ],
@@ -285,11 +285,11 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/signal.ts",
-      "sha256": "944e87f97e5d76cccba109ff2d410873ac2a96722c50829b4cdd2decc74518e4"
+      "sha256": "43ec1057435b1bd40c46f7c516caf7d22c78197390555603f7dc0bd4628419d5"
     },
     {
       "name": "googlechat",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "GCAM_VERIFY_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "兜底校验令牌(JWT 验签失败后比对 payload.token)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -306,11 +306,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/googlechat.ts",
-      "sha256": "7b0f180782d6b3e4e3bd5c560d7c183281dffe894526da019d22c08afa82e126"
+      "sha256": "452250508306315bf5edc38904142de7d9e1baeb625fe7b18e4d88786cacdd85"
     },
     {
       "name": "msteams",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "TEAMS_APP_ID", "scope": "private", "required": true, "desc": "应用(机器人)ID(app_id,验签 aud 与 OAuth client_id)" },
         { "name": "TEAMS_APP_PASSWORD", "scope": "private", "required": true, "secret": true, "desc": "应用密码(OAuth client_credentials)" },
@@ -328,11 +328,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/msteams.ts",
-      "sha256": "ac956ca183aaf51434d7465bfe380d3bc1cb2bbb274de97b11b7885d1e0004fe"
+      "sha256": "13936122082186cdbbaa414417755190b91cb2d33f5bbab557b3efc3c061df55"
     },
     {
       "name": "whatsapp",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "WHATSAPP_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Cloud API 凭据(token,出站)" },
         { "name": "WHATSAPP_VERIFY_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "webhook 校验令牌(verify_token)" },
@@ -351,11 +351,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/whatsapp.ts",
-      "sha256": "e9749444f9daba6420fc53bdd5808a31dfde392eafb83f956970ce8f7ecd2cc0"
+      "sha256": "7271a62bcbd2e593c81d99aab2175c4de07b674905a1aa67802ae25f07194b16"
     },
     {
       "name": "imessage",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "platforms": ["mac"],
       "env": [
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -373,11 +373,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/imessage.ts",
-      "sha256": "0b2d439bb9d3dafd32347d91bea2e65ee953692923a695df254366c2d76bda01"
+      "sha256": "70d89ae6a2bb9413872202f3295434d70a4476cf21007345ef744f9b99e12175"
     },
     {
       "name": "line",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "LINE_CHANNEL_SECRET", "scope": "private", "required": true, "secret": true, "desc": "webhook 验签密钥(channel_secret)" },
         { "name": "LINE_CHANNEL_ACCESS_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "出站访问令牌(channel_access_token)" },
@@ -395,11 +395,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/line.ts",
-      "sha256": "717fe9bdc45050aea45b3db0d75ffe6e7d68fd1f0af5a480644f44b32e66b0f5"
+      "sha256": "e6f508bdbebd8737cf6d6140e56377a7a4e57cc9e44c43f6b705cc95d35b0ad0"
     },
     {
       "name": "mattermost",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "MM_BOT_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "Bot 账号令牌(出站发帖用)" },
         { "name": "MM_OUTGOING_TOKEN", "scope": "private", "required": false, "secret": true, "desc": "Outgoing Webhook 验签 token(未配一律 401)" },
@@ -417,7 +417,7 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/mattermost.ts",
-      "sha256": "4f9ed5b838e92dfc2a88e146ca2035f642e6a81bda1af116200840cd2cd3c0a1"
+      "sha256": "e4cc28a266a551f5e3bfa7b473aa9636cf7fc51b40544417ac33a46a77b28043"
     },
     {
       "name": "node-sync",
@@ -486,7 +486,7 @@
     },
     {
       "name": "wechat",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "WECHAT_APP_ID", "scope": "private", "required": true, "desc": "应用 ID(app_id,取 access token)" },
         { "name": "WECHAT_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "应用 Secret(取 access token)" },
@@ -506,11 +506,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/wechat.ts",
-      "sha256": "d029915bf69cbc8f4f175c914b13e9333e1292c3ddfa285e344ac1e8fdb11085"
+      "sha256": "d6f84326d594e722874e597a8eca48e55b4740a9356624043ed69adf92511fcb"
     },
     {
       "name": "twitch",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "TWITCH_OAUTH", "scope": "private", "required": false, "secret": true, "desc": "IRC OAuth 令牌(oauth:xxx;发消息必需,匿名只读可不配)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -529,11 +529,11 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/twitch.ts",
-      "sha256": "e08118c7c7e12a1fabafdb659f33f5054f792fcc1b81b14776bed9c80063385d"
+      "sha256": "147ada63674847e607ec50ed195992bbec0a22e9ba49ce478cad2445b18351e6"
     },
     {
       "name": "sms",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "SMS_AUTH_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Twilio Auth Token(验签与 REST 鉴权)" },
         { "name": "COSPI_TOKEN", "scope": "shared", "required": false, "secret": true, "desc": "daemon 受信面令牌(不配读 <stateDir>/daemon.secret)" }
@@ -550,11 +550,11 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/sms.ts",
-      "sha256": "1ba731333b511e18b77778c66767685df6d4043ae7e0393abbf99478385a3fdc"
+      "sha256": "8625e94c2069fbb4606b068cfca436378c5d382dc3bdab185763382378810c6d"
     },
     {
       "name": "x",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "X_BEARER_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "OAuth2 user context Bearer 令牌(dm.read/dm.write)" },
         { "name": "X_WEBHOOK_AUTH_TOKEN", "scope": "private", "required": true, "secret": true, "desc": "Account Activity webhook 验签令牌" },
@@ -572,7 +572,7 @@
       "min_core_version": "0.6.1",
       "transport": "webhook",
       "file": "plugins/x.ts",
-      "sha256": "d6d41d74638c3cd8190b05c5f0b28fe74d9cef6e344e398f8fd15eaba099f60d"
+      "sha256": "5dcbb9c3d3e2a8db955177417b03217ea6ffe09d258598af6fd4d82235979146"
     },
     {
       "name": "archive",
@@ -596,7 +596,7 @@
     },
     {
       "name": "feishu",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "FEISHU_APP_ID", "scope": "private", "required": true, "desc": "自建应用 ID(app_id,取 tenant_access_token)" },
         { "name": "FEISHU_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "自建应用 Secret(app_secret)" },
@@ -616,11 +616,11 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
-      "sha256": "a0dc007f8ccbd733268c7855c9ad2abd7ae724c65369ef289cdb9593c6cbc091"
+      "sha256": "ab2ea9368a7226a2d50931a75919179e4005334983fc6f187081d02eba7a611a"
     },
     {
       "name": "qqbot",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "env": [
         { "name": "QQBOT_APP_ID", "scope": "private", "required": true, "desc": "机器人应用 ID(app_id,取 access token)" },
         { "name": "QQBOT_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "机器人应用 Secret(app_secret)" },
@@ -640,7 +640,7 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/qqbot/index.ts",
-      "sha256": "3a5a638600d55fb42803b5afdb1c46e64a2678156a3171842099d24db160c940"
+      "sha256": "6b2f22482582b479a7e8fcbf30d2246cebb6a5f268ccd6334693f820d3a4e9ae"
     },
     {
       "name": "github-sync",

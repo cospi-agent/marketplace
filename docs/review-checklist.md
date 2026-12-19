@@ -26,6 +26,7 @@
 - [ ] `requires_host`/`min_core_version` 声明与实现一致:起子进程(git/osascript/信号 CLI/本机 runner)= `local-process`;常驻连接/流入站(平台 WS 网关、挂起长轮询、常驻 stdio 流)= `long-connection`;经本地进程 stdio 流 = `stdio`;纯 HTTP 短请求 = `[]`(edge-ok),不过度声明也不漏声明
 - [ ] 渠道 `transport` 派生正确(`webhook`/`long-connection`),且 `transport=long-connection` ⇔ `requires_host` 含 `long-connection`;长连接渠道按 cospi#75 §2 桥接口径写明(不禁用)
 - [ ] 渠道 `api.channel` def 满足输出契约 v2(issue#128):`manifest_version: 2`、单形态 `send(target, OutputDoc | string)`、无旧卡片中间形、`caps.formats` 显式列真渲染得动的 format id、`caps.stream` 与 `stream` 实现一致(`stream` 只吃整份快照)
+- [ ] 渠道 footer(marketplace#25 / 主仓 #144/#145):只读 `doc.context`/`opts.context` 已有事实渲染(`模型 x (别名) · 票 id · 上下 in→out · ¥cost`),缺位字段不写、无 context 不渲染 footer;不查库、不新开消息(截断/分片前就在正文末行),老 doc(无 context)零变化
 - [ ] `min_core_version` 按 `api.*` 引入版填(数字 `x.y.z`),与登记示例一致
 - [ ] `env` 节与实际消费一致:声明的每个键在代码/README 找得到消费点(`api.env`/`env:NAME` 引用/`process.env`),吃环境变量却零声明 = 打回;`desc` 写人话(禁废话/名字复读);条目 `env` 与插件源 `export const manifest` 逐字一致
 - [ ] 凭据类键 100% `secret: true` 且 `scope: "private"`(经 `api.env` 读、config 不写凭据字段);`required` 只标「缺了完全不可用且 setup 即抛」的键(有兜底/模式相关标 `false`);`shared` 只给真共享键(如 `COSPI_TOKEN`)
