@@ -1,7 +1,7 @@
 {
   "name": "cospi plugins",
   "manifest_version": 1,
-  "updated": "2026-12-18",
+  "updated": "2026-12-20",
   "plugins": [
     {
       "name": "deepwiki",
@@ -881,8 +881,8 @@
     },
     {
       "name": "webapp",
-      "version": "1.0.0",
-      "description": "内嵌 WebApp 路由/页面入口(与内核同生命周期的内置件,代码随主仓 packages/cli/builtin/;本条目=声明面统一:#75 manifest 能力声明/装载闸/市场元数据透传)。",
+      "version": "1.0.1",
+      "description": "WebApp 控制页渠道适配器(渠道即插件,与 QQ/飞书同一标准面):入站 api.channel ingest(→ Router 对话,工单渠道 `web:<session>`,归属 config.user 默认 webuser),出站单形态 send(target, OutputDoc|string)→该 session 的 SSE 流(doc.replace 整份替换帧)。api.http 只有两条自有路由:GET /v1/plugin/webapp/events(SSE 事件流)+ POST /v1/plugin/webapp/inbound(入站 JSON)。配置:{user?}",
       "author": "cospi",
       "category": "channels",
       "verified": "loopback",
@@ -891,15 +891,16 @@
         "http"
       ],
       "requires_host": [],
-      "min_core_version": "0.4.4",
+      "min_core_version": "0.6.14",
       "manifest_version": 1,
       "transport": "webhook",
-      "source": "builtin"
+      "file": "plugins/webapp.ts",
+      "sha256": "1c0d3a7be70184414910b4fc7a13ccc663a1579329590521759e2bcf6a8cb492"
     },
     {
       "name": "console",
-      "version": "1.0.0",
-      "description": "控制台输出面(内置件,代码随主仓 packages/cli/builtin/;声明面统一同 webapp,非 channel)。",
+      "version": "1.0.1",
+      "description": "控制台输出面:worker 任务报告打到 daemon stdout(验证/开发用),无入站传输;单形态 send(target, OutputDoc|string)把 OutputDoc 经 OutputDocToText 渲染为纯文本后打印,非 channel 面。配置:无。",
       "author": "cospi",
       "category": "productivity",
       "verified": "loopback",
@@ -908,9 +909,10 @@
         "events"
       ],
       "requires_host": [],
-      "min_core_version": "0.4.4",
+      "min_core_version": "0.6.14",
       "manifest_version": 1,
-      "source": "builtin"
+      "file": "plugins/console.ts",
+      "sha256": "a94ce71bb4df861614ecee89f50b42733a6e114fc2bf5b29daf261928a39628f"
     },
     {
       "name": "sls-shipper",

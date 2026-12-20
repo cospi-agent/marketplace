@@ -4,7 +4,8 @@
 
 ## 1. 仓库定位与边界
 
-- **职责**：承载 cospi 官方插件市场索引（`marketplace.json`）与除内核内置（`webapp` / `console`）之外的全部插件，包括渠道薄适配器（feishu / qqbot / telegram / slack / wecom 等）、归档、同步、L2 Runner 厂商后端（`mesh-runner` 等）与协作插件（`node-sync` / `agent-mesh`）。
+- **职责**：承载 cospi 官方插件市场索引（`marketplace.json`）与**除内核代码之外的全部插件**，包括渠道薄适配器（feishu / qqbot / telegram / slack / wecom 等）、归档、同步、L2 Runner 厂商后端（`mesh-runner` 等）与协作插件（`node-sync` / `agent-mesh`）。
+- **`webapp` / `console` 不是内核内置件**（cospi#175）：二者与其余条目**同格**，是普通市场插件——代码原样住在本仓（`plugins/webapp.ts` / `plugins/console.ts`），条目按平铺式登记 `file` + `sha256`，`cospi create` 建项目时按索引到 `<market-source-root>/<file>` 取回源码并原样落盘到新项目的 `plugins/<file>`。内核只保留渠道投递总线（主仓 `packages/channel` 的 `ChannelManager`：`deliver` / `streamCapable` 四条件判定 / 降级 emit），`web` 与 `console` 两个 provider 的实现体就是这两个插件文件。
 - **两类合法插件布局**（不做迁移，兼容并存）：
   - 目录式：`plugins/<name>/index.ts` + `plugins/<name>/README.md` + `plugins/<name>/test.mjs`；
   - 平铺式：`plugins/<name>.ts` + `test/<name>.mjs`。

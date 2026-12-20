@@ -27,7 +27,7 @@ tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel
 
 | Plugin | Category | Permissions | Verified | Description |
 | --- | --- | --- | --- | --- |
-| `console` | `productivity` | `submit` `events` | `loopback` | Console output face (built-in with the kernel; catalog entry unifies the manifest declaration — code ships with the main repo) |
+| `console` | `productivity` | `submit` `events` | `loopback` | Console output face (ordinary market plugin, not a channel): prints worker task reports to daemon stdout; single-form `send` renders OutputDoc to text via `OutputDocToText` |
 | `deepwiki` | `knowledge` | `submit` `cron` | `loopback` | Periodically clones/pulls managed repos and generates/updates wikis under `<stateDir>/wiki/<repo>/` |
 | `greeter` | `productivity` | `cron` | `mock` | Minimal scheduled greeter example generated from `templates/plugin` |
 | `self-review` | `productivity` | `cron` `submit` | `mock` | Periodic personal digest: scans archived activity and dispatches structured reviews when active |
@@ -39,7 +39,7 @@ tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel
 | `telegram` | `channels` | `channel` `http` | `loopback` | Telegram channel (webhook/long-polling): stranger pairing via claim codes, group trigger-word gating, redacted outbound |
 | `discord` | `channels` | `channel` `http` | `mock` | Discord channel (SDK-free gateway + signed interactions): guild allowlist, pairing, mention gating |
 | `slack` | `channels` | `channel` `http` | `loopback` | Slack channel (signed Events API): app_mention/trigger-word gating, pairing, redacted outbound |
-| `webapp` | `channels` | `channel` `http` | `loopback` | Embedded webapp routes/pages (built-in with the kernel; catalog entry unifies the manifest declaration — code ships with the main repo) |
+| `webapp` | `channels` | `channel` `http` | `loopback` | WebApp control page as a channel (ordinary market plugin): inbound `api.channel` ingest into the Router conversation, outbound `send`/`stream` as `doc.replace` frames on the session's SSE stream; two own routes under `/v1/plugin/webapp/` |
 | `wecom` | `channels` | `channel` `http` | `loopback` | WeCom channel (encrypted callbacks + signature checks): dm/group isolation, token caching, redacted outbound |
 | `matrix` | `channels` | `channel` | `mock` | Matrix channel (SDK-free `/sync` long-polling): persistent since-cursor, member-count dm/group split, pairing, redacted outbound |
 | `signal` | `channels` | `channel` | `mock` | Signal channel (signal-cli JSON-RPC stdio): dm/group envelopes, trigger-word gating, pairing, clean subprocess shutdown |

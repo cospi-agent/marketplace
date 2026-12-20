@@ -31,13 +31,14 @@ docs/                                  验收记录与审核文档(review-checkl
 
 - **命名**:插件名 = 目录名 = `marketplace.json` 条目名,三者必须一致,须匹配 `^(@[a-z0-9][a-z0-9._-]{0,31}\/)?[a-z0-9][a-z0-9._-]{0,31}$`(`tools/validate.mjs` 与主仓安装闸同款 `NAME_RE`);惯例只用小写字母/数字/连字符,如 `git-sync`,不用空格/中文/大写。
 - **单插件自包含**:不引用其他插件的文件、不依赖仓外路径;运行时导入仅限 `node:` 内置与 `import type` from `@cospi/plugin`(装载时擦除类型导入)。需要别的插件的服务走登记 `"requires": ["provider"]` + 对方 `provides()` + `api.deps.<provider>.*`,不直接 import 对方源码。
+  - **迁出件例外**(cospi#175 决定 1):`plugins/webapp.ts` / `plugins/console.ts` 从主仓原样迁出,保留**运行时真值**导入(`@cospi/plugin` 的 `BUILTIN_OUTPUT_FORMATS` / `principalOf` / `OutputDocToText`,类型擦除抹不掉真值导入)。本仓没有 `@cospi/plugin` 包可解析(无 `package.json` / `node_modules`),故其 `test/<name>.mjs` 与 `tools/output-consume-test.mjs` 同款:用 `module.register` 解析钩子把 `@cospi/plugin`/`@cospi/core` 指到同级 `../cospi` 的主仓真源(可用 `COSPI_REPO=<主仓目录>` 覆盖),**检不出主仓检出=显式失败并退出**,不内联假件、不伪绿。
 - **两种形态与校验差异**(以 [tools/validate.mjs](./tools/validate.mjs) 实际校验为准):
 
 | | 目录式 `plugins/<name>/{index.ts,README.md,test.mjs}` | 平铺 `plugins/<name>.ts` |
 | --- | --- | --- |
 | `marketplace.json` 的 `file` | `plugins/<name>/index.ts` | `plugins/<name>.ts` |
 | `README.md` 存在性 | **强校验**(同目录,配置/env:/权限/安全边界缺一不可) | 不校验(说明并入条目 `description` 与双语目录表) |
-| `test.mjs` 存在性 | **强校验**(同目录,零网络) | 不校验存在性;惯例放 `test/<name>.mjs` |
+| `test.mjs` 存在性 | **强校验**(同目录,零网络) | **同样强校验** `test/<name>.mjs` 存在(平铺式缺同名测试=条目无效,拒上架) |
 | 完整性 | `sha256` 比对,不匹配拒上架/拒装 | 同左 |
 
   市场门对 `plugins/<name>/index.ts` 形态自动升格强校验(`DIR_LAYOUT_RE` 命中即查 README/test);**新上架一律用目录式**,平铺只为存量兼容,收编迁移由维护者另行安排。
