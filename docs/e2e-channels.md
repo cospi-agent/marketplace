@@ -8,6 +8,8 @@ node tools/e2e-channels.mjs --selftest telegram   # 或 slack / wecom / feishu /
 
 # 真机模式(凭据由进程环境供给,交互清单 + 自动探针,结束后出报告)
 node tools/e2e-channels.mjs --live telegram --config plugins-telegram.json --report report-telegram.md
+# 无人值守(无需 TTY):--watch <秒> = 每步窗口内 2s 轮询入站,一到即自动消费+自动回执(适合非终端旁协作)
+node tools/e2e-channels.mjs --live feishu --watch 180 --config feishu.json --report report-feishu.md
 ```
 
 退出码:0 全过;1 有 FAIL/人工判定不通过;2 用法/配置错误。
@@ -69,16 +71,20 @@ ingest → 核心收件箱事件级幂等 → 会话单位消费 → OutputDoc �
    - slack:`SLACK_BOT_TOKEN`、`SLACK_SIGNING_SECRET`、`COSPI_TOKEN`
    - wecom:`WECOM_CORP_ID`、`WECOM_SECRET`、`WECOM_CALLBACK_TOKEN`、`WECOM_AES_KEY`、`COSPI_TOKEN`
    - feishu:`FEISHU_APP_ID`、`FEISHU_APP_SECRET`(`BRIDGE_AUTH` 为 `required:false` 可选键,不强求;
-     飞书后台「加密 Key/Verification Token」属**回调 URL 模式**,本插件走长连接不消费它们——
-     应用须把事件订阅方式配为「使用长连接接收事件」,否则 `--live` 的 A1 接入自证会显式 FAIL)
+     飞书后台「加密 Key/Verification Token」属**回调 URL 模式**,本插件走长连接不消费它们。
+     长连接模式由客户端连接即启用(官方 SDK 同款:端点发现+握手,无需公网回调域名/加密策略;SDK 与本插件
+     协议层一致,连接后均不声明事件)。但**事件订阅列表仍须加「接收消息 im.message.receive_v1」+ 开通机器人
+     能力 + 可用范围含测试账号**,否则私聊发不进/事件不推送;缺订阅配置时 `--live` 的 A1 可能仍连上但零入站)
 2. **回调可达**:telegram/slack/wecom 的回调必须打到你的机器。用隧道(`ngrok http 8787`、
    `cloudflared tunnel`)或公网直连;工具默认监听 `127.0.0.1:8787`(`--port` / `--host` 可改),启动后
    打印要填给平台的回调 URL(`<插件名>/webhook|events|callback`)。**feishu 无回调面**:长连接 =
    插件主动出站连飞书网关,无需隧道/公网 IP,但 `--live feishu` 需要能直连 `open.feishu.cn`。
 3. **配置片段**:一个 plugins.json 条目(`{name, config}`)、或整个 plugins.json(`.plugins` 里按
    `name` 取)、或纯 config 对象均可。骨架见下文各渠道。
-4. 启动后工具先跑**自动探针**(验签 401/403、握手、重放、onStop),再进入**交互清单 B1–B5**;
+4. 启动后工具先跑**自动探针**(验签 401/403、握手、重放,onStop),再进入**交互清单 B1–B5**;
    每步打印操作与判定标准,回车后记录自动观察,人工判定(通过/不通过/跳过 + 备注)。
+   `--watch <秒>` 时改为无人值守:每步窗口内轮询入站,一到即自动消费+自动回执,窗口空转记「未执行」,
+   回执是否出现在原会话在报告里标「待人工确认」(机器只能证投递 2xx,不能证会话落点)。
 5. 结束生成 markdown 报告:配置骨架(隐凭据)、结果表(逐项 verdict + 证据)、缺陷列表、复现命令。
 
 ### 交互清单与判定标准(对应 issue #6)

@@ -1560,7 +1560,8 @@ const LIVE_STEPS_FEISHU = [
 ];
 
 async function runLiveFeishu(opts) {
-  if (!process.stdin.isTTY) throw new UsageError("live 模式需要交互终端(逐步清单要人工判定)");
+  const watch = Number(opts.watch) || 0;
+  if (!process.stdin.isTTY && !watch) throw new UsageError("交互清单模式需要交互终端(逐步要人工判定);无人值守请加 --watch <每步窗口秒数>(窗口内自动消费入站+自动回执)");
   let rawText;
   try {
     rawText = readFileSync(opts.config, "utf8");
@@ -1616,7 +1617,7 @@ async function runLiveFeishu(opts) {
   }
   console.log("WS 已连接(真实网关);等待真实消息…");
 
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const rl = watch ? null : createInterface({ input: process.stdin, output: process.stdout });
   const consumed = new Set();
 
   /** 消费新入站(AG-UI 消费链):每条 → OutputDoc 快照 → stream 替换 → 线程回复回原会话。 */
@@ -1654,14 +1655,25 @@ async function runLiveFeishu(opts) {
       }
       for (const fn of core.stops) await fn();
       auto.push(["onStop 关闭 WS 句柄", true, "句柄关闭+计时器清除"]);
-      await rl.question("[回车继续]");
+      if (rl) await rl.question("[回车继续]");
       break;
     }
     console.log(`当前入队(${core.inbox.length} 条):${core.inbox.map((m) => `[${m.target}] ${m.text}`).join(" | ").slice(0, 300) || "(无)"}`);
-    await rl.question("[发完消息后回车;工具将消费并自动回执]");
+    const before = core.inbox.length;
+    if (watch) {
+      // 无人值守:窗口内 2s 轮询;入站一到立即消费+自动回执(AG-UI 消费链),无需人工按键
+      if (core.inbox.some((m) => !consumed.has(m.id))) await drainInbox();
+      const t0 = realNow();
+      while (realNow() - t0 < watch * 1000 && core.inbox.length === before) {
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    } else {
+      await rl.question("[发完消息后回车;工具将消费并自动回执]");
+    }
+    const hadFresh = core.inbox.length > before;
     await drainInbox();
     if (step.id === "B3") {
-      const last = core.inbox.at(-1);
+      const last = watch && !hadFresh ? undefined : core.inbox.at(-1);
       if (last) {
         try {
           await deliver(last.target, docOf(sk(last.target), "y".repeat(8100)));
@@ -1670,6 +1682,19 @@ async function runLiveFeishu(opts) {
           defects.push(`长文本探针失败:${e instanceof Error ? e.message : e}`);
         }
       }
+    }
+    if (watch) {
+      results.push({
+        id: step.id,
+        item: step.item,
+        mode: "watch",
+        verdict: hadFresh ? "待人工确认" : "未执行",
+        evidence: hadFresh
+          ? `入站已捕获并自动回执(出站共 ${core.logs.filter((l) => l.startsWith("出站")).length} 条);回执是否出现在原会话待飞书侧人工确认`
+          : `${watch}s 窗口内无入站`,
+        note: "",
+      });
+      continue;
     }
     const verdict = (await rl.question("判定(通过=回车 / n=不通过 / s=跳过):")).trim().toLowerCase();
     const note = (await rl.question("备注(可空):")).trim();
@@ -1684,7 +1709,7 @@ async function runLiveFeishu(opts) {
       note,
     });
   }
-  rl.close();
+  if (rl) rl.close();
 
   // —— 报告 ——
   const reportPath = opts.report ?? "e2e-feishu-report.md";
@@ -1739,7 +1764,8 @@ async function runLiveFeishu(opts) {
 function usage() {
   console.log(`用法:
   node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|feishu|all>
-  node tools/e2e-channels.mjs --live <telegram|slack|wecom|feishu> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>]
+  node tools/e2e-channels.mjs --live <telegram|slack|wecom|feishu> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>] [--watch <秒>]
+  --watch <秒>:无人值守(无需 TTY),每步窗口内轮询入站,一到即自动消费+自动回执;缺省=交互清单(需 TTY 逐步回车)
   --live 凭据供给:插件 manifest.env 声明的键直接从 process.env 取(键名无命名空间,如 TELEGRAM_BOT_TOKEN/
   TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN、FEISHU_APP_ID/FEISHU_APP_SECRET;required:false 键如 BRIDGE_AUTH 不强求;
   空串视同缺失;缺任一项在跑任何探针前统一报错退出,不跑半截)`);
@@ -1764,7 +1790,7 @@ async function main() {
       if (!channel || !channels.includes(channel)) throw new UsageError(`--live 需要 ${channels.join("|")}`);
       const config = get("--config");
       if (!config) throw new UsageError("--live 需要 --config <plugins.json 片段>");
-      const liveOpts = { config, report: get("--report"), port: get("--port") ? Number(get("--port")) : undefined, host: get("--host") };
+      const liveOpts = { config, report: get("--report"), port: get("--port") ? Number(get("--port")) : undefined, host: get("--host"), watch: get("--watch") ? Number(get("--watch")) : 0 };
       if (channel === "feishu") await runLiveFeishu(liveOpts);
       else await runLive(channel, liveOpts);
       return;
