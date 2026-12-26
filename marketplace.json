@@ -605,7 +605,7 @@
       "description": "飞书渠道(主仓迁入,SDK-free 原生长连接):pbbp2 帧编解码/分片重组/ACK/心跳,事件 ingest 剥 @_user_NN,线程回复回退 chat,出站脱敏。配置:{users?, default_user?, domain?};凭据经 cospi env set feishu:FEISHU_APP_SECRET",
       "author": "cospi",
       "category": "channels",
-      "verified": "loopback",
+      "verified": "live",
       "permissions": [
         "channel"
       ],
