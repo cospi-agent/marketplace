@@ -21,11 +21,14 @@ plugins/<name>/index.ts                插件主文件(目录式,推荐形态)
 plugins/<name>/README.md               配置/env:/权限理由/行为契约/安全边界(目录式必须)
 plugins/<name>/test.mjs                零网络单测(目录式必须,同目录)
 plugins/<name>.ts                      单文件平铺形态(兼容存量;新上架不推荐)
+plugins/copilot.ts                     内部共享模块(会话显示抽象层,非上架插件:不入索引、不分发;自验 test/copilot.mjs)
 test/<name>.mjs                        平铺插件的测试惯例位置
 test/harness.mjs                       零网络测试夹具(makeApi/mockFetch/makeReqRes/…)
 templates/plugin/                      插件骨架:plugin.ts + test.mjs + README.md
 tools/validate.mjs                     索引 ↔ 文件守卫(零依赖,CI 必跑;含渠道输出契约 v2 声明面硬门)
 tools/output-consume-test.mjs          渠道输出契约 v2 消费面验收(零依赖;有同级 cospi 时驱动真 ChannelManager 断言降级三因 + output.degraded)
+tools/e2e-channels.mjs                 渠道真机验收器(--selftest 回环自证 / --live 真机清单+报告;手动跑,CI 不跑)
+tools/e2e-multinode.mjs                多机双进程 E2E 台架(需主仓检出 COSPI_ROOT,缺省 ../cospi;手动跑,CI 不跑)
 docs/                                  验收记录与审核文档(review-checklist.md 等)
 ```
 

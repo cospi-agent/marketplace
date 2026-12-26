@@ -90,12 +90,12 @@ agent-mesh,Node(执行面):
 ## 验收:真实多进程联调(已实测)
 
 ```
-node tools/e2e-multinode.mjs        # COSPI_ROOT=<cospi 检出> 可选,缺省 ~/Projects/cospi
+node tools/e2e-multinode.mjs        # 需主仓检出(④ 场景挂真内核 PluginHost):COSPI_ROOT=<cospi 检出> 可选,缺省 ~/Projects/cospi;缺检出=显式失败,非静默跳过;CI 不跑,手动验收台架
 ```
 
 零外网:仅本地 bare git、127.0.0.1 回环端口、临时目录;凭据全部运行期生成。每个「机器」= 一个真实 node 子进程 + 独立 stateDir(即 git 工作树),Hub 端点派发到真实 socket,Node 经真实 fetch+SSE,only_on 场景起真实内核 PluginHost。断言式输出(每行 ok/FAIL),结尾汇总行;任何 FAIL 退出码 1,跑完清理全部临时资源。
 
-日期 2026-12-16;环境:macOS(arm64)Node v24,同一台机器上的多个真实子进程 + 回环端口 + 本地 bare git。**物理两机待补**(协议面已在两进程/两 stateDir 全覆盖)。
+日期 2026-12-16;环境:macOS(arm64)Node v24,同一台机器上的多个真实子进程 + 回环端口 + 本地 bare git。**物理两机待补**(协议面已在两进程/两 stateDir 全覆盖)。2026-12-26 复跑:86/86 全绿(台架回仓重放,含 ④ 真 PluginHost 段)。
 
 | 场景 | 验收点 | 结果 |
 | --- | --- | --- |

@@ -49,6 +49,7 @@ function footerOf(c?: FooterCtx): string {
 /** 可注入 WebSocket 面(测试零网络):窄结构,缺省 globalThis.WebSocket(二进制帧)。 */
 interface WSLike {
   readyState: number;
+  binaryType?: string;
   send(data: Uint8Array): void;
   close(): void;
   onmessage?: ((ev: { data: unknown }) => void) | null;
@@ -59,7 +60,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.7",
+  version: "1.0.8",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
@@ -584,6 +585,9 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
       const url = await pullConnectConfig();
       if (stopped) return;
       const sock = mkWs(url);
+      // Node≥21 全局 WebSocket(undici)binaryType 缺省 "blob"→ev.data=Blob,toBytes 不认按字符串化→事件帧全丢。
+      // 钉死 arraybuffer(undici/ws 均支持);注入的假工厂(纯对象)赋值无害。e2e 自证抓到,2026-12-26。
+      sock.binaryType = "arraybuffer";
       ws = sock;
       sock.onmessage = (ev) => {
         try {

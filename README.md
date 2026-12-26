@@ -18,16 +18,19 @@ marketplace.json          Marketplace index consumed by @cospi/plugin (each entr
 plugins/                  Plugin sources, two shapes coexisting (both hard-validated):
                           · flat:      plugins/<name>.ts + test/<name>.mjs
                           · directory: plugins/<name>/{index.ts, README.md, test.mjs}
+                          · internal shared module (not an index entry, not distributed): plugins/copilot.ts (session-display abstraction layer)
 templates/plugin/         Starter template: plugin.ts + test harness + checklist
 tools/validate.mjs        Index & integrity validator incl. `category`/`verified` enums and README table audit (CI required)
 tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel def surface + `stream`/`send` degradation; uses the sibling cospi `ChannelManager` when present, CI required)
+tools/e2e-channels.mjs   Channel acceptance harness (`--selftest` = zero-network loopback self-tests; `--live` = real-platform runbook driver; manual, not in CI)
+tools/e2e-multinode.mjs  Multi-node two-process E2E rig (real child processes + local bare git + loopback TCP; needs a cospi checkout via COSPI_ROOT, default ../cospi; manual, not in CI)
 ```
 
 ## Catalog
 
 | Plugin | Category | Permissions | Verified | Description |
 | --- | --- | --- | --- | --- |
-| `console` | `productivity` | `submit` `events` | `loopback` | Console output face (ordinary market plugin, not a channel): prints worker task reports to daemon stdout; single-form `send` renders OutputDoc to text via `OutputDocToText` |
+| `console` | `productivity` | `submit` `events` | `mock` | Console output face (ordinary market plugin, not a channel): prints worker task reports to daemon stdout; single-form `send` renders OutputDoc to text via `OutputDocToText` |
 | `deepwiki` | `knowledge` | `submit` `cron` | `loopback` | Periodically clones/pulls managed repos and generates/updates wikis under `<stateDir>/wiki/<repo>/` |
 | `greeter` | `productivity` | `cron` | `mock` | Minimal scheduled greeter example generated from `templates/plugin` |
 | `self-review` | `productivity` | `cron` `submit` | `mock` | Periodic personal digest: scans archived activity and dispatches structured reviews when active |
@@ -39,7 +42,7 @@ tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel
 | `telegram` | `channels` | `channel` `http` | `loopback` | Telegram channel (webhook/long-polling): stranger pairing via claim codes, group trigger-word gating, redacted outbound |
 | `discord` | `channels` | `channel` `http` | `mock` | Discord channel (SDK-free gateway + signed interactions): guild allowlist, pairing, mention gating |
 | `slack` | `channels` | `channel` `http` | `loopback` | Slack channel (signed Events API): app_mention/trigger-word gating, pairing, redacted outbound |
-| `webapp` | `channels` | `channel` `http` | `loopback` | WebApp control page as a channel (ordinary market plugin): inbound `api.channel` ingest into the Router conversation, outbound `send`/`stream` as `doc.replace` frames on the session's SSE stream; two own routes under `/v1/plugin/webapp/` |
+| `webapp` | `channels` | `channel` `http` | `mock` | WebApp control page as a channel (ordinary market plugin): inbound `api.channel` ingest into the Router conversation, outbound `send`/`stream` as `doc.replace` frames on the session's SSE stream; two own routes under `/v1/plugin/webapp/` |
 | `wecom` | `channels` | `channel` `http` | `loopback` | WeCom channel (encrypted callbacks + signature checks): dm/group isolation, token caching, redacted outbound |
 | `matrix` | `channels` | `channel` | `mock` | Matrix channel (SDK-free `/sync` long-polling): persistent since-cursor, member-count dm/group split, pairing, redacted outbound |
 | `signal` | `channels` | `channel` | `mock` | Signal channel (signal-cli JSON-RPC stdio): dm/group envelopes, trigger-word gating, pairing, clean subprocess shutdown |
@@ -57,7 +60,7 @@ tools/output-consume-test.mjs  Channel output-contract v2 consumer test (channel
 | `sms` | `channels` | `channel` `http` | `mock` | SMS (Twilio-compatible): signed inbound webhooks, MessageSid replay dedup, REST outbound, pairing, fully redacted |
 | `x` | `channels` | `channel` `http` | `mock` | X/Twitter DMs (API v2): CRC challenge + signed webhooks, event dedup, self-message skip, pairing, redacted outbound |
 | `archive` | `devtools` | `cron` | `loopback` | Session/audit-stream git archival (from main repo): daily incremental redacted shards pushed to a remote, cursor-idempotent |
-| `feishu` | `channels` | `channel` | `mock` | Feishu channel (from main repo, SDK-free native long-connection): pbbp2 framing, chunk reassembly, thread replies, redacted outbound |
+| `feishu` | `channels` | `channel` | `live` | Feishu channel (from main repo, SDK-free native long-connection): pbbp2 framing, chunk reassembly, thread replies, redacted outbound |
 | `qqbot` | `channels` | `channel` | `mock` | QQ bot channel (from main repo): bot WebSocket, passive reply then push fallback, 1800-char chunking, token caching |
 | `github-sync` | `automation` | `events` `effect` `submit` `http` | `mock` | GitHub issue/event sync (from main repo): signed webhooks, label dispatch, conflict arbitration, idempotent status write-back |
 | `git-mr` | `devtools` | `effect` | `loopback` | Multi-platform change requests (from main repo, cospi#61): GitHub/GitLab/Gitea/pure-git, reuse-on-422, redacted outbound |
@@ -83,8 +86,9 @@ Every entry carries a `verified` level in [`marketplace.json`](./marketplace.jso
 | `loopback` | real-run evidence kept in-repo: real child processes / loopback sockets / real git repositories (zero outbound) |
 | `mock` | mock-level tests only (injected fetch/API doubles); no real-run evidence yet |
 
-- `loopback` (12): `node-sync`, `agent-mesh-hub`, `agent-mesh-node` — real two-process E2E (independent state dirs, local bare git remote, loopback TCP + real SSE, real `PluginHost`), 86 assertions, recorded in [`docs/multi-node.md`](docs/multi-node.md), physical two-machine run pending; `telegram` / `slack` / `wecom` — real loopback selftest (`tools/e2e-channels.mjs --selftest`, 95 assertions green), **real-platform acceptance pending live credentials** — runbook in [`docs/e2e-channels.md`](docs/e2e-channels.md), one-shot `--live` run once tokens are available; `deepwiki`, `git-mr`, `github-mr`, `archive` — tests drive real local git repositories (incl. bare remotes with real pushes); `local-runner` — real Node child processes (SIGTERM→SIGKILL kill verified on live pids); `fn-distill` — generated drafts pass the real kernel `loadFunction` security gate.
-- `mock` (29): all remaining entries — mock-level tests only (`test/<name>.mjs` or `plugins/<name>/test.mjs`). `live` is reserved for future real-platform runs; none yet.
+- `live` (1): `feishu` — real-platform end-to-end (2026-12-26, test app + real Feishu tenant): two real inbound messages captured over the live WS long-connection and auto-replied back to the originating chats (HTTP 2xx, landing human-confirmed on the Feishu client); 8000-char truncation probe delivered; byte-level replay of 20 captured frames dispatched no duplicates; onStop left zero dangling handles. Its loopback selftest (26 assertions) additionally caught a default-WS defect — Node≥21 `WebSocket` defaults to `binaryType:"blob"` which silently dropped every event frame, pinned to `arraybuffer` in 1.0.8.
+- `loopback` (12): `node-sync`, `agent-mesh-hub`, `agent-mesh-node` — real two-process E2E (independent state dirs, local bare git remote, loopback TCP + real SSE, real `PluginHost`), 86 assertions, recorded in [`docs/multi-node.md`](docs/multi-node.md), physical two-machine run pending; `telegram` / `slack` / `wecom` — real loopback selftest (`tools/e2e-channels.mjs --selftest`, 121 assertions green), **real-platform acceptance pending live credentials** — runbook in [`docs/e2e-channels.md`](docs/e2e-channels.md), one-shot `--live` run once tokens are available; `deepwiki`, `git-mr`, `github-mr`, `archive` — tests drive real local git repositories (incl. bare remotes with real pushes); `local-runner` — real Node child processes (SIGTERM→SIGKILL kill verified on live pids); `fn-distill` — generated drafts pass the real kernel `loadFunction` security gate.
+- `mock` (32): all remaining entries — mock-level tests only (`test/<name>.mjs` or `plugins/<name>/test.mjs`). `webapp` / `console`: their tests load main-repo runtime sources in-process via the `COSPI_REPO` hook (sibling `../cospi` checkout required, missing checkout = explicit fail) — no loopback sockets, child processes or git involved, hence `mock`, not `loopback`.
 
 ## Usage
 

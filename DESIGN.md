@@ -10,6 +10,7 @@
 
 - `marketplace.json` 是单一索引真源；每个条目由 `name`（受 `NAME_RE` 约束）、`version`、`permissions`、`category`、`verified`、`file` 或 `entry`（二选一）以及 `sha256` 组成。
 - 安装端在写入 `<stateDir>/plugins/` 前强制校验 `sha256`，不匹配直接 fail-closed 拒装；重装同名即升级。
+- 索引只登记可安装分发的插件条目；`plugins/copilot.ts`（会话显示抽象层，内部共享模块）与 `tools/e2e-*.mjs`（验收台架）属仓内内部件，不入索引、不随索引分发。
 - `tools/validate.mjs` 是 CI 硬门，保证索引、实际文件哈希、必需 README/测试文件、以及中英文 README 目录表四处一致。
 
 ## 3. 插件分类与契约边界

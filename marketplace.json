@@ -596,7 +596,7 @@
     },
     {
       "name": "feishu",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "env": [
         { "name": "FEISHU_APP_ID", "scope": "private", "required": true, "desc": "自建应用 ID(app_id,取 tenant_access_token)" },
         { "name": "FEISHU_APP_SECRET", "scope": "private", "required": true, "secret": true, "desc": "自建应用 Secret(app_secret)" },
@@ -605,7 +605,7 @@
       "description": "飞书渠道(主仓迁入,SDK-free 原生长连接):pbbp2 帧编解码/分片重组/ACK/心跳,事件 ingest 剥 @_user_NN,线程回复回退 chat,出站脱敏。配置:{users?, default_user?, domain?};凭据经 cospi env set feishu:FEISHU_APP_SECRET",
       "author": "cospi",
       "category": "channels",
-      "verified": "mock",
+      "verified": "live",
       "permissions": [
         "channel"
       ],
@@ -616,7 +616,7 @@
       "min_core_version": "0.6.1",
       "transport": "long-connection",
       "file": "plugins/feishu/index.ts",
-      "sha256": "ab2ea9368a7226a2d50931a75919179e4005334983fc6f187081d02eba7a611a"
+      "sha256": "d1f83f62031f8b9e523cf48aa04d16a1bdc2e8bcaf80755a346a7347fe67add7"
     },
     {
       "name": "qqbot",
@@ -885,7 +885,7 @@
       "description": "WebApp 控制页渠道适配器(渠道即插件,与 QQ/飞书同一标准面):入站 api.channel ingest(→ Router 对话,工单渠道 `web:<session>`,归属 config.user 默认 webuser),出站单形态 send(target, OutputDoc|string)→该 session 的 SSE 流(doc.replace 整份替换帧)。api.http 只有两条自有路由:GET /v1/plugin/webapp/events(SSE 事件流)+ POST /v1/plugin/webapp/inbound(入站 JSON)。配置:{user?}",
       "author": "cospi",
       "category": "channels",
-      "verified": "loopback",
+      "verified": "mock",
       "permissions": [
         "channel",
         "http"
@@ -903,7 +903,7 @@
       "description": "控制台输出面:worker 任务报告打到 daemon stdout(验证/开发用),无入站传输;单形态 send(target, OutputDoc|string)把 OutputDoc 经 OutputDocToText 渲染为纯文本后打印,非 channel 面。配置:无。",
       "author": "cospi",
       "category": "productivity",
-      "verified": "loopback",
+      "verified": "mock",
       "permissions": [
         "submit",
         "events"
