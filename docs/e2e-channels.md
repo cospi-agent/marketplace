@@ -1,6 +1,6 @@
 # 渠道真机验收 Runbook(telegram / slack / wecom)
 
-对应 GitHub issue #6(发布前真实平台端到端验收)。验收器:`tools/e2e-channels.mjs`(零依赖,仅 node: 内置)。
+对应 GitHub issue #6(发布前真实平台端到端验收)。验收器:`tools/e2e-channels.mjs`(零依赖,仅 node: 内置;2026-12-26 复跑 `--selftest all` 95/95 全绿,可反复重跑;曾随 #28 误删,现已回仓)。
 
 ```bash
 # 自证模式(零外网,回环假平台 + 假凭据 + 真实插件代码;必须全绿)

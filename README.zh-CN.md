@@ -18,16 +18,19 @@ marketplace.json          插件列表（市场索引，安装器消费的契约
 plugins/                  插件源，两类形态并存（校验门对两者都硬校验）：
                           · 平铺式：  plugins/<name>.ts + test/<name>.mjs
                           · 目录式：  plugins/<name>/{index.ts, README.md, test.mjs}
+                          · 内部共享模块（不入索引、不分发）：plugins/copilot.ts（会话显示抽象层）
 templates/plugin/         插件模板：plugin.ts + 测试骨架 + 上架指南
 tools/validate.mjs        索引校验门（名字/sha256/permissions/category/verified 枚举 + README 表格对账；CI 必跑）
 tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel def 声明面 + `stream`/`send` 降级；检出同级 cospi 时用真 `ChannelManager`，CI 必跑）
+tools/e2e-channels.mjs        渠道真机验收器（--selftest 回环自证 / --live 真机清单+报告；手动跑，CI 不跑）
+tools/e2e-multinode.mjs       多机双进程 E2E 台架（真子进程 + 本地 bare git + 回环 TCP；需主仓检出，COSPI_ROOT 缺省 ../cospi；手动跑，CI 不跑）
 ```
 
 ## 收录插件
 
 | 插件 | 分类 | 权限 | 验证 | 说明 |
 | --- | --- | --- | --- | --- |
-| `console` | `productivity` | `submit` `events` | `loopback` | 控制台输出面(普通市场插件,非 channel):worker 任务报告打到 daemon stdout;单形态 `send` 经 `OutputDocToText` 把 OutputDoc 渲染为纯文本 |
+| `console` | `productivity` | `submit` `events` | `mock` | 控制台输出面(普通市场插件,非 channel):worker 任务报告打到 daemon stdout;单形态 `send` 经 `OutputDocToText` 把 OutputDoc 渲染为纯文本 |
 | `deepwiki` | `knowledge` | `submit` `cron` | `loopback` | 定期 clone/pull 托管仓库，派 worker 生成/更新中文 wiki 到 `<stateDir>/wiki/<repo>/`（自 cospi 仓库迁出的可选插件） |
 | `greeter` | `productivity` | `cron` | `mock` | 定时问候示例，模板产物，学插件结构照它 |
 | `self-review` | `productivity` | `cron` `submit` | `mock` | 定期自我复盘：扫归档活动，有事才派结构化复盘工单（无活动静默、同窗口幂等） |
@@ -39,7 +42,7 @@ tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel d
 | `telegram` | `channels` | `channel` `http` | `loopback` | Telegram 渠道（webhook/长轮询）：陌生人配对认领、群聊触发词过滤、出站脱敏 |
 | `discord` | `channels` | `channel` `http` | `mock` | Discord 渠道（零 SDK Gateway + Interactions 验签）：guild 白名单、配对认领、mention 过滤 |
 | `slack` | `channels` | `channel` `http` | `loopback` | Slack 渠道（Events API 验签）：app_mention/触发词过滤、配对认领、出站脱敏 |
-| `webapp` | `channels` | `channel` `http` | `loopback` | WebApp 控制页渠道适配器(普通市场插件):入站 `api.channel` ingest 进 Router 对话,出站 `send`/`stream` 走该会话 SSE 的 `doc.replace` 整份替换帧;自有两条路由在 `/v1/plugin/webapp/` 下 |
+| `webapp` | `channels` | `channel` `http` | `mock` | WebApp 控制页渠道适配器(普通市场插件):入站 `api.channel` ingest 进 Router 对话,出站 `send`/`stream` 走该会话 SSE 的 `doc.replace` 整份替换帧;自有两条路由在 `/v1/plugin/webapp/` 下 |
 | `wecom` | `channels` | `channel` `http` | `loopback` | 企业微信渠道（回调加解密验签）：群聊/私聊隔离、token 缓存、出站脱敏 |
 | `matrix` | `channels` | `channel` | `mock` | Matrix 渠道（零 SDK `/sync` 长轮询）：since 游标持久化、成员数判定 dm/group、配对认领、出站脱敏 |
 | `signal` | `channels` | `channel` | `mock` | Signal 渠道（signal-cli JSON-RPC stdio）：dm/group 信封区分、触发词门控、配对认领、子进程干净退出 |
@@ -84,7 +87,7 @@ tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel d
 | `mock` | 仅 mock 级测试（注入 fetch/API 假件），暂无真跑证据 |
 
 - `loopback`（12）：`node-sync`、`agent-mesh-hub`、`agent-mesh-node`——真实两进程 E2E（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`），86 断言，记录见 [`docs/multi-node.md`](docs/multi-node.md)，物理两机待补；`telegram` / `slack` / `wecom`——真实回环自证（`tools/e2e-channels.mjs --selftest` 95 断言全绿），**真实平台验收待凭据**——runbook 见 [`docs/e2e-channels.md`](docs/e2e-channels.md)，凭据就绪后 `--live` 一键执行；`deepwiki`、`git-mr`、`github-mr`、`archive`——测试驱动真本地 git 仓（含 bare 远端真推送）；`local-runner`——真实 Node 子进程（SIGTERM→SIGKILL 杀进程在活 pid 上证实）；`fn-distill`——草稿过主仓真实 `loadFunction` 安全硬闸。
-- `mock`（29）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`live` 预留给未来真实平台实测，现无。
+- `mock`（33）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`webapp` / `console`：其测试经 `COSPI_REPO` 钩子进程内加载主仓运行时真源（需同级 `../cospi` 检出，检不到=显式失败）——不涉及回环 socket/子进程/git，故按 mock 定档而非 loopback。`live` 预留给未来真实平台实测，现无。
 
 ## 使用（用户）
 
