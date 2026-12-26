@@ -27,7 +27,7 @@ tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel d
 
 | 插件 | 分类 | 权限 | 验证 | 说明 |
 | --- | --- | --- | --- | --- |
-| `console` | `productivity` | `submit` `events` | `loopback` | 控制台输出面(与内核同生命周期内置件;目录条目=声明面统一,代码随主仓发行) |
+| `console` | `productivity` | `submit` `events` | `loopback` | 控制台输出面(普通市场插件,非 channel):worker 任务报告打到 daemon stdout;单形态 `send` 经 `OutputDocToText` 把 OutputDoc 渲染为纯文本 |
 | `deepwiki` | `knowledge` | `submit` `cron` | `loopback` | 定期 clone/pull 托管仓库，派 worker 生成/更新中文 wiki 到 `<stateDir>/wiki/<repo>/`（自 cospi 仓库迁出的可选插件） |
 | `greeter` | `productivity` | `cron` | `mock` | 定时问候示例，模板产物，学插件结构照它 |
 | `self-review` | `productivity` | `cron` `submit` | `mock` | 定期自我复盘：扫归档活动，有事才派结构化复盘工单（无活动静默、同窗口幂等） |
@@ -39,7 +39,7 @@ tools/output-consume-test.mjs  渠道输出契约 v2 消费面测试（channel d
 | `telegram` | `channels` | `channel` `http` | `loopback` | Telegram 渠道（webhook/长轮询）：陌生人配对认领、群聊触发词过滤、出站脱敏 |
 | `discord` | `channels` | `channel` `http` | `mock` | Discord 渠道（零 SDK Gateway + Interactions 验签）：guild 白名单、配对认领、mention 过滤 |
 | `slack` | `channels` | `channel` `http` | `loopback` | Slack 渠道（Events API 验签）：app_mention/触发词过滤、配对认领、出站脱敏 |
-| `webapp` | `channels` | `channel` `http` | `loopback` | 内嵌 WebApp 路由/页面入口(内置件;目录条目=声明面统一,代码随主仓发行) |
+| `webapp` | `channels` | `channel` `http` | `loopback` | WebApp 控制页渠道适配器(普通市场插件):入站 `api.channel` ingest 进 Router 对话,出站 `send`/`stream` 走该会话 SSE 的 `doc.replace` 整份替换帧;自有两条路由在 `/v1/plugin/webapp/` 下 |
 | `wecom` | `channels` | `channel` `http` | `loopback` | 企业微信渠道（回调加解密验签）：群聊/私聊隔离、token 缓存、出站脱敏 |
 | `matrix` | `channels` | `channel` | `mock` | Matrix 渠道（零 SDK `/sync` 长轮询）：since 游标持久化、成员数判定 dm/group、配对认领、出站脱敏 |
 | `signal` | `channels` | `channel` | `mock` | Signal 渠道（signal-cli JSON-RPC stdio）：dm/group 信封区分、触发词门控、配对认领、子进程干净退出 |

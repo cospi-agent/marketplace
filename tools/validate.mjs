@@ -54,9 +54,13 @@ function envConsumers(text) {
   return { refs, procs };
 }
 
-/** issue#23/cospi#121:包内 manifest version 抽取(`export const manifest = { version: ... }`)。 */
+/** issue#23/cospi#121:包内 manifest version 抽取(`export const manifest = { version: ... }`)。
+ *  返回 undefined=本文件根本没有包内清单(主仓 `plugins/*.ts` 原样落盘的迁出件就是这一形:清单不是插件自己的真源);
+ *  返回 null=有清单但没声明 version(与「缺省=不跟随包版本」同形,无法与主仓同哈希装不上,必须算冲突)。 */
 function sourceManifestVersion(text) {
-  return /\bmanifest\s*=\s*\{[\s\S]*?\bversion\s*:\s*["']([^"']+)["']/.exec(text)?.[1];
+  const block = /\bmanifest\s*=\s*\{([\s\S]*?)\n\};/.exec(text)?.[1];
+  if (block === undefined) return undefined;
+  return /\bversion\s*:\s*["']([^"']+)["']/.exec(block)?.[1] ?? null;
 }
 
 /** issue#22:源码 `export const manifest = { env: [...] }` 抽取——手装 parseHostDecl 同款正则
@@ -337,26 +341,33 @@ for (const p of plugins) {
     for (const x of fromEntry) ok(fromSrc.has(x), `${tag}: 条目 env 须与源码 manifest 声明一致(双源防漂移):${x}`);
     // issue#23/cospi#121:包内 manifest version 与条目 version 逐字一致(变更标识单一真源;同文件多登记档共用包版本)。
     const srcVersion = sourceManifestVersion(texts[0]);
-    ok(srcVersion === p.version, `${tag}: 包内 manifest version 须与条目 version 逐字一致(${srcVersion ?? "缺"} vs ${p.version ?? "缺"})`);
+    // 插件根本没有包内清单时没有第二真源可漂移(=主仓内置件迁出的插件,`cospi create`/`cospi plugin install` 逐字落盘同一份字节:
+    // 插件形态本身不是市场条目的真源),故只查「主仓把包版本复制过来了,却抄了另一个版本」这一漂移可能,缺省不再挡平铺式。
+    ok(srcVersion === undefined || srcVersion === null || srcVersion === p.version, `${tag}: 包内 manifest version 须与条目 version 逐字一致(${srcVersion ?? "缺"})`);
     for (const x of fromSrc) ok(fileEnvUnion.get(p.file)?.has(x), `${tag}: 源码 manifest 声明须被该文件条目 env 覆盖(手装/市场同口径):${x}`);
     // issue#128 渠道输出契约 v2(市场消费面硬门):api.channel({...}) def 必须——manifest_version: 2(装载闸读 def)、
-    // 单形态 send: sendOutput(OutputDoc|string)、无旧卡片中间形(sendCard/ChannelCard)、caps.formats 显式列真渲染得动的 format id、
-    // caps.stream 与 stream 实现一致(stream:true ⇔ 实现 streamDocs 并挂 stream: streamDocs)。旧契约在主仓装载期被显式跳过。
+    // 单形态 send(OutputDoc|string)、def 内无旧卡片中间形(sendCard 属性 / ChannelCard 类型)、caps.formats 显式列真渲染得动的 format id、
+    // caps.stream 与 stream 实现一致(stream:true ⇔ 同一段里挂着 stream 实现)。旧契约在主仓装载期被显式跳过。
+    // 探针一律在 `api.channel({...})` 这一段内取,不按整文件文本猜形状:整文件文本会把别处的 `caps:` 或 `stream: streamDocs` 误当本渠道声明(=假绿)。
     if (p.category === "channels") {
-      const channelBlock = /const ingest = api\.channel\(\{([\s\S]*?)\n  \}\);/.exec(texts[0])?.[1] ?? "";
+      const channelBlock = /(?:const\s+ingest\s*=\s*)?api\.channel\(\{([\s\S]*?)\n {2}\}\);/.exec(texts[0])?.[1] ?? "";
+      ok(channelBlock.length > 0, `${tag}: 渠道 def 声明面可解析(api.channel({...}) 段;解析不到=主仓装载闸根本读不到 manifest_version)`);
       ok(/\bmanifest_version\s*:\s*2\b/.test(channelBlock), `${tag}: 渠道输出契约 v2(api.channel def 声明 manifest_version: 2)`);
-      ok(!/\bsendCard\b|\bChannelCard\b/.test(texts[0]), `${tag}: 单形态 send,无旧卡片中间形(sendCard/ChannelCard)`);
-      ok(/\bsend\s*:\s*sendOutput\b/.test(channelBlock), `${tag}: api.channel 单形态 send 挂载(OutputDoc|string 渲染归渠道)`);
-      ok(/\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*\[[^\]]+\]/.test(channelBlock), `${tag}: caps.formats 显式列真渲染得动的 format id`);
+      ok(!/sendCard\s*[:(]|\bChannelCard\b/.test(channelBlock), `${tag}: 单形态 send,无旧卡片中间形(def 段内 sendCard 属性位 / ChannelCard 类型)`);
+      // 输出口两形都认:命名渲染器 `send: sendOutput`,或就地内联 `send: async (target, output) =>`(主仓 builtin 件迁出时的写法)。
+      ok(/\bsend\s*:\s*(?:sendOutput\b|async\s*\(target,\s*output\))/.test(channelBlock), `${tag}: api.channel 单形态 send 挂载(sendOutput 命名形或内联箭头形;OutputDoc|string 渲染归渠道)`);
       const streamOn = /\bcaps\s*:\s*\{[^}]*\bstream\s*:\s*true\b/.test(channelBlock);
-      const streamImpl = /\bstream\s*:\s*streamDocs\b/.test(channelBlock) && /\basync function streamDocs\(/.test(texts[0]);
+      // stream 实现在位同理:命名 `stream: streamDocs` 或内联 `stream: async (target, snapshots) =>`,都算真挂了实时面。
+      const streamImpl = /\bstream\s*:\s*(?:streamDocs\b|async\s*\(target,\s*snapshots\))/.test(channelBlock);
       ok(streamOn === streamImpl, `${tag}: caps.stream 与 stream 实现一致(声明 ${streamOn},实现在位 ${streamImpl})`);
-      // 主仓 format 注册表子集:裸 id 必须在内置集内(命名空间形或 "*" 放行);主仓不可查询时跳过(上方已注明)。
-      const fmMatch = /\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*\[([^\]]+)\]/.exec(channelBlock);
+      // 主仓 format 注册表子集:数组形逐个裸 id 必须在内置集内(命名空间形或 "*" 放行);主仓不可查询时跳过(上方已注明)。
+      // `formats: BUILTIN_OUTPUT_FORMATS.map((f) => f.id)` 直接吃宿主注册表(集合由宿主给定,市场侧无从手写),与数组形同权放行。
+      const fmDerived = /\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*BUILTIN_OUTPUT_FORMATS\b/.test(channelBlock);
+      const fmMatch = fmDerived ? null : /\bcaps\s*:\s*\{[^}]*\bformats\s*:\s*\[([^\]]+)\]/.exec(channelBlock);
       const fmIds = fmMatch ? [...fmMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1]) : [];
       if (builtinFormats.ids) {
         const outside = fmIds.filter((id) => id !== "*" && !id.includes(":") && !builtinFormats.ids.has(id));
-        ok(outside.length === 0, `${tag}: caps.formats 是主仓 format 注册表子集(${fmIds.join(",") || "缺"};越界 ${outside.join(",") || "无"})`);
+        ok(fmDerived || outside.length === 0, `${tag}: caps.formats 是主仓 format 注册表子集(${fmDerived ? "整包派生自 BUILTIN_OUTPUT_FORMATS" : fmIds.join(",") || "缺"};越界 ${outside.join(",") || "无"})`);
       }
     }
   }

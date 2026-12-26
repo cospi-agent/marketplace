@@ -23,7 +23,7 @@ process.on("uncaughtException", bail);
 process.on("unhandledRejection", bail);
 
 // ── 录制式 PluginApi(形状对齐内核 PluginApi;调用账随 IPC 回传供父进程断言) ──────────
-function makeApi(stateDir, { secrets = [] } = {}) {
+function makeApi(stateDir, { secrets = [], env = {} } = {}) {
   const calls = {
     logs: [],
     submits: [],
@@ -90,6 +90,7 @@ function makeApi(stateDir, { secrets = [] } = {}) {
     http: (def) => calls.http.push(def),
     piExtension: () => {},
     deps: {},
+    env: { get: (key) => process.env[key] ?? env[key] ?? env[key.split(":").pop()] }, // 键名直取;缺键=undefined(测试 env 供给走 env= 参数)
     onStop: (fn) => calls.stops.push(fn),
     log: (msg) => calls.logs.push(msg),
     redact,
@@ -221,7 +222,7 @@ if (opts.kind === "sync") {
 
 // ── kind=mesh:一台 agent-mesh 节点(hub=真实回环端口 / node=真实 fetch+SSE) ─────────
 if (opts.kind === "mesh") {
-  const { api, calls } = makeApi(opts.stateDir, {});
+  const { api, calls } = makeApi(opts.stateDir, { env: opts.token ? { MESH_NODE_TOKEN: opts.token } : {} });
   const { drain, results: drainResults } = makeDrainer(calls);
   // issue#52 节点身份:hub=常驻主节点 / node=便携从节点
   api.node = { id: opts.nodeId, role: opts.mode === "hub" ? "primary" : "satellite" };
