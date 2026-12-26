@@ -60,7 +60,7 @@ tools/e2e-multinode.mjs       多机双进程 E2E 台架（真子进程 + 本地
 | `sms` | `channels` | `channel` `http` | `mock` | 短信渠道（Twilio 兼容）：入站验签、MessageSid 重放去重、REST 出站、配对认领、全链脱敏 |
 | `x` | `channels` | `channel` `http` | `mock` | X/Twitter 私信（API v2）：CRC 挑战 + 签名验签、事件去重、自身消息忽略、配对认领、出站脱敏 |
 | `archive` | `devtools` | `cron` | `loopback` | 会话/审计流 git 归档（主仓迁入）：按天增量脱敏落 git 并推远端，游标水位幂等 |
-| `feishu` | `channels` | `channel` | `mock` | 飞书渠道（主仓迁入，SDK-free 原生长连接）：pbbp2 帧/分片重组/ACK，线程回复回退 chat，出站脱敏 |
+| `feishu` | `channels` | `channel` | `loopback` | 飞书渠道（主仓迁入，SDK-free 原生长连接）：pbbp2 帧/分片重组/ACK，线程回复回退 chat，出站脱敏 |
 | `qqbot` | `channels` | `channel` | `mock` | QQ 机器人渠道（主仓迁入）：被动回复优先超窗转主动、1800 字切块、token 缓存 |
 | `github-sync` | `automation` | `events` `effect` `submit` `http` | `mock` | GitHub issue/事件同步（主仓迁入）：验签、按标派单、冲突裁决、状态幂等回写 |
 | `git-mr` | `devtools` | `effect` | `loopback` | 变更单 MR/PR 多平台（主仓迁入，cospi#61）：GitHub/GitLab/Gitea/纯 Git，422 归并复用 |
@@ -86,8 +86,8 @@ tools/e2e-multinode.mjs       多机双进程 E2E 台架（真子进程 + 本地
 | `loopback` | 仓库内真跑证据：真实子进程 / 回环 socket / 真 git 仓（零外网） |
 | `mock` | 仅 mock 级测试（注入 fetch/API 假件），暂无真跑证据 |
 
-- `loopback`（12）：`node-sync`、`agent-mesh-hub`、`agent-mesh-node`——真实两进程 E2E（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`），86 断言，记录见 [`docs/multi-node.md`](docs/multi-node.md)，物理两机待补；`telegram` / `slack` / `wecom`——真实回环自证（`tools/e2e-channels.mjs --selftest` 95 断言全绿），**真实平台验收待凭据**——runbook 见 [`docs/e2e-channels.md`](docs/e2e-channels.md)，凭据就绪后 `--live` 一键执行；`deepwiki`、`git-mr`、`github-mr`、`archive`——测试驱动真本地 git 仓（含 bare 远端真推送）；`local-runner`——真实 Node 子进程（SIGTERM→SIGKILL 杀进程在活 pid 上证实）；`fn-distill`——草稿过主仓真实 `loadFunction` 安全硬闸。
-- `mock`（33）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`webapp` / `console`：其测试经 `COSPI_REPO` 钩子进程内加载主仓运行时真源（需同级 `../cospi` 检出，检不到=显式失败）——不涉及回环 socket/子进程/git，故按 mock 定档而非 loopback。`live` 预留给未来真实平台实测，现无。
+- `loopback`（13）：`node-sync`、`agent-mesh-hub`、`agent-mesh-node`——真实两进程 E2E（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`），86 断言，记录见 [`docs/multi-node.md`](docs/multi-node.md)，物理两机待补；`telegram` / `slack` / `wecom` / `feishu`——真实回环自证（`tools/e2e-channels.mjs --selftest` 121 断言全绿；飞书自证用真实 undici WebSocket 客户端对打回环 WS 网关，并抓到一个默认 WS 缺陷：Node≥21 `WebSocket` 缺省 `binaryType:"blob"` 会静默丢弃全部事件帧——1.0.8 已钉死 `arraybuffer`），**真实平台验收待凭据**——runbook 见 [`docs/e2e-channels.md`](docs/e2e-channels.md)，凭据就绪后 `--live` 一键执行；`deepwiki`、`git-mr`、`github-mr`、`archive`——测试驱动真本地 git 仓（含 bare 远端真推送）；`local-runner`——真实 Node 子进程（SIGTERM→SIGKILL 杀进程在活 pid 上证实）；`fn-distill`——草稿过主仓真实 `loadFunction` 安全硬闸。
+- `mock`（32）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`webapp` / `console`：其测试经 `COSPI_REPO` 钩子进程内加载主仓运行时真源（需同级 `../cospi` 检出，检不到=显式失败）——不涉及回环 socket/子进程/git，故按 mock 定档而非 loopback。`live` 预留给未来真实平台实测，现无。
 
 ## 使用（用户）
 

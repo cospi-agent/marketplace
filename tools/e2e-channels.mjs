@@ -3,8 +3,8 @@
  * tools/e2e-channels.mjs — 渠道真机验收器(GitHub issue #6 发布验收)。
  *
  * 用法:
- *   node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|all>
- *   node tools/e2e-channels.mjs --live <telegram|slack|wecom> --config <plugins.json 片段>
+ *   node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|feishu|all>
+ *   node tools/e2e-channels.mjs --live <telegram|slack|wecom|feishu> --config <plugins.json 片段>
  *        [--report <out.md>] [--port <N>] [--host <addr>]
  *
  * 两种模式:
@@ -13,6 +13,10 @@
  *     (/v1/admin/identity list/issue/bind + /v1/chat 消费回执),把真实插件代码挂到真实 loopback
  *     socket 上,走完 验签 401 → 平台投递入站 → 陌生人 claim_code 认领 → 认领后 ingest 进队
  *     (/v1/chat 消费回执)→ 回复回原会话 → 群聊触发词门控 → 重放不重复派单 → onStop 零悬挂。
+ *     feishu 无 webhook/验签/认领(WS 长连接形态):回环假飞书网关(endpoint 发现 + WS 服务端 +
+ *     REST 出站 stub)+ 真实 pbbp2 帧编解码 + 真实 undici WebSocket 客户端;消费侧按主仓
+ *     ChannelManager 形状(AG-UI/CopilotKit 接入方式,issue #29):ingest → 核心收件箱事件级幂等 →
+ *     会话单位消费 → OutputDoc 整份快照 → streamCapable 四条件 → stream 快照替换(飞书发后不可编辑)。
  *     断言式输出 ok/FAIL,任一 FAIL 退出码 1。
  *   --live      真机模式:插件凭据不进 config(issue #22 终态)——按渠道 manifest.env 声明从
  *     process.env 取(键名无命名空间,如 TELEGRAM_BOT_TOKEN/TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN;
@@ -353,7 +357,240 @@ function makePlatform(handler) {
   return { server, calls };
 }
 
+// ───────────────────────── 回环 WS 面(RFC6455 最小实现,零依赖) ─────────────────────────
+
+const WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+/** WS 帧写侧(服务端→客户端):FIN|binary(0x2),7/16/64-bit 长度,不掩码。 */
+function wsFrame(bytes) {
+  const len = bytes.length;
+  const head =
+    len < 126
+      ? Buffer.from([0x82, len])
+      : len < 65536
+        ? Buffer.from([0x82, 126, (len >> 8) & 0xff, len & 0xff])
+        : (() => {
+            const h = Buffer.alloc(10);
+            h[0] = 0x82;
+            h[1] = 127;
+            h.writeBigUInt64BE(BigInt(len), 2);
+            return h;
+          })();
+  return Buffer.concat([head, Buffer.from(bytes)]);
+}
+
+/**
+ * 回环 WS 服务端(挂 http.Server 的 upgrade):握手 + 二进制帧解码(掩码剥离 + 分片重组)。
+ * 客户端侧 = 真实 undici WebSocket(自证模式不注入),故入站面是真实 socket + 真实 RFC6455 两端。
+ */
+function makeWsHub(server, { path = "/ws" } = {}) {
+  const hub = {
+    sockets: new Set(),
+    frames: [], // {bytes, socket}:客户端→服务端完整消息(已解掩码/重组)
+    connects: 0,
+    wait(cond, ms = 3000) {
+      return new Promise((res) => {
+        const t0 = realNow();
+        const tick = () => (cond() || realNow() - t0 > ms ? res(cond()) : setTimeout(tick, 25));
+        tick();
+      });
+    },
+    push(bytes, sock = null) {
+      const frame = wsFrame(bytes);
+      for (const s of sock ? [sock] : hub.sockets) if (s.writable) s.write(frame);
+    },
+    dropAll() {
+      for (const s of [...hub.sockets]) {
+        hub.sockets.delete(s);
+        s.destroy();
+      }
+    },
+  };
+  server.on("upgrade", (req, socket) => {
+    const key = req.headers["sec-websocket-key"];
+    if (!req.url?.startsWith(path) || !key) {
+      socket.destroy();
+      return;
+    }
+    const accept = createHash("sha1").update(key + WS_MAGIC).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    hub.connects++;
+    hub.sockets.add(socket);
+    let buf = Buffer.alloc(0);
+    let msg = null; // 分片重组:同一消息的 continuation 帧载荷
+    socket.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      for (;;) {
+        if (buf.length < 2) break;
+        const fin = (buf[0] & 0x80) !== 0;
+        const opcode = buf[0] & 0x0f;
+        const masked = (buf[1] & 0x80) !== 0;
+        let len = buf[1] & 0x7f;
+        let off = 2;
+        if (len === 126) {
+          if (buf.length < off + 2) break;
+          len = buf.readUInt16BE(off);
+          off += 2;
+        } else if (len === 127) {
+          if (buf.length < off + 8) break;
+          len = Number(buf.readBigUInt64BE(off));
+          off += 8;
+        }
+        let maskKey = null;
+        if (masked) {
+          if (buf.length < off + 4) break;
+          maskKey = buf.subarray(off, off + 4);
+          off += 4;
+        }
+        if (buf.length < off + len) break;
+        const payload = Buffer.from(buf.subarray(off, off + len));
+        if (maskKey) for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i & 3];
+        buf = buf.subarray(off + len);
+        if (opcode === 0x8) {
+          hub.sockets.delete(socket);
+          socket.destroy();
+          break;
+        }
+        if (opcode === 0x2) msg = [payload];
+        else if (opcode !== 0x0) continue;
+        if (opcode === 0x0) msg?.push(payload);
+        if (fin && msg) {
+          hub.frames.push({ bytes: Buffer.concat(msg), socket });
+          msg = null;
+        }
+      }
+    });
+    socket.on("close", () => hub.sockets.delete(socket));
+    socket.on("error", () => hub.sockets.delete(socket));
+  });
+  return hub;
+}
+
+/** 真机模式 WS 客户端包装:真实 global WebSocket(真网关真 socket)+ 字节 tee(捕获入站帧→重放探针)。 */
+function makeLiveWsHub() {
+  const hub = { captured: [], sock: null, connects: 0 };
+  hub.factory = (url) => {
+    const real = new WebSocket(url);
+    real.binaryType = "arraybuffer"; // undici 缺省 blob;与插件修复同形
+    hub.connects++;
+    const w = {
+      readyState: 0,
+      send: (d) => {
+        try {
+          real.send(d);
+        } catch {
+          /* 已关闭 */
+        }
+      },
+      close: () => {
+        try {
+          real.close();
+        } catch {
+          /* 已关闭 */
+        }
+      },
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+    };
+    real.onopen = () => {
+      w.readyState = 1;
+    };
+    real.onmessage = async (ev) => {
+      const bytes =
+        ev.data instanceof ArrayBuffer
+          ? new Uint8Array(ev.data)
+          : typeof ev.data === "string"
+            ? new TextEncoder().encode(ev.data)
+            : new Uint8Array(await ev.data.arrayBuffer());
+      hub.captured.push(bytes);
+      w.onmessage?.({ data: bytes });
+    };
+    real.onclose = () => {
+      w.readyState = 3;
+      w.onclose?.();
+    };
+    real.onerror = (e) => w.onerror?.(e);
+    hub.sock = w;
+    return w;
+  };
+  hub.replay = (bytes) => hub.sock?.onmessage?.({ data: bytes });
+  return hub;
+}
+
 // ───────────────────────── 假平台面(按渠道) ─────────────────────────
+
+/**
+ * 飞书回环假网关(同端口挂 WS upgrade):/callback/ws/endpoint(端点发现,ClientConfig 1s 心跳/1s 重连)
+ * + tenant_access_token + im/v1/messages(reply/reply 失败回退 send)。failReply=强制 reply 4xx(测回退)。
+ */
+function feishuPlatform() {
+  const state = { calls: [], tokenHits: 0, endpointHits: 0, misses: 0, failReply: false };
+  const server = http.createServer(async (req, res) => {
+    const body = await readReqBody(req);
+    const u = new URL(req.url, "http://localhost");
+    const json = (obj, code = 200) => {
+      res.writeHead(code, { "content-type": "application/json" });
+      res.end(JSON.stringify(obj));
+    };
+    if (u.pathname === "/callback/ws/endpoint") {
+      state.endpointHits++;
+      const port = server.address().port;
+      return json({ code: 0, msg: "success", data: { URL: `ws://127.0.0.1:${port}/ws?device_id=e2e&service_id=42`, ClientConfig: { PingInterval: 1, ReconnectInterval: 1, ReconnectNonce: 1 } } });
+    }
+    if (u.pathname === "/open-apis/auth/v3/tenant_access_token/internal") {
+      state.tokenHits++;
+      return json({ code: 0, msg: "ok", tenant_access_token: "e2e-tenant-token", expire: 7200 });
+    }
+    const rep = /^\/open-apis\/im\/v1\/messages\/([^/]+)\/reply$/.exec(u.pathname);
+    if (rep) {
+      state.calls.push({ kind: "reply", mid: rep[1], body: JSON.parse(body) });
+      if (state.failReply) return json({ code: 230002, msg: "invalid message id" }, 400);
+      return json({ code: 0, msg: "ok", data: {} });
+    }
+    if (u.pathname === "/open-apis/im/v1/messages") {
+      state.calls.push({ kind: "send", query: u.search, body: JSON.parse(body) });
+      return json({ code: 0, msg: "ok", data: {} });
+    }
+    state.misses++;
+    return json({ msg: "unexpected path" }, 404);
+  });
+  const hub = makeWsHub(server);
+  return { server, hub, state };
+}
+
+/**
+ * 主仓 ChannelManager 消费形状(AG-UI/CopilotKit 接入方式,issue #29):deliver=会话单位
+ * (1 deliver=1 conversation=1 new message;飞书发后不可编辑→快照替换=新消息);
+ * sessionKey=`<channel>:<target>` 两段(copilot.ts sessionKeyOf 同形制);
+ * streamCapable 四条件(stream 方法 + caps.stream + formats ⊇ doc.format + capabilities ⊇ 会话类型)
+ * 齐备→stream 整份快照替换,缺任一→整份 send。
+ */
+function channelDeliver(core, name) {
+  const ch = () => core.channels.find((c) => c.name === name);
+  return async (target, doc, { group = false, stream = true } = {}) => {
+    const c = ch();
+    const caps = c.caps ?? {};
+    const streamCapable = stream && typeof c.stream === "function" && caps.stream === true && (caps.formats ?? []).includes(doc.format) && c.capabilities.includes(group ? "group" : "dm");
+    if (streamCapable) await c.stream(target, (async function* () { yield doc; })());
+    else await c.send(target, doc);
+  };
+}
+
+const digest16 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+/** AG-UI 消费形状文档:docId=`<sessionKey>:<digest16>`(会话归属键反查形制,同 copilot.ts turnRef 宽度)。 */
+function docOf(sessionKey, text, { format = "brief", error } = {}) {
+  return {
+    version: 1,
+    format,
+    docId: `${sessionKey}:${digest16(text)}`,
+    sessionKey,
+    blocks: [{ type: "Text", id: "body", text }],
+    final: true,
+    ...(error ? { error: error } : {}),
+  };
+}
 
 function telegramPlatform() {
   return makePlatform(({ method, path, body, calls }) => {
@@ -443,6 +680,165 @@ function safeClose(server) {
     server.close(() => {});
   } catch {
     /* 已关 */
+  }
+}
+
+// ───────────────────────── 自证场景:feishu(WS 长连接 + AG-UI 消费链) ─────────────────────────
+
+async function selftestFeishu() {
+  const TOKEN = "e2e-tenant-token";
+  const APP_SECRET = "e2e-app-secret";
+  const { api, core } = makeCore({
+    secrets: [TOKEN, APP_SECRET],
+    env: { FEISHU_APP_ID: "cli_e2e_app", FEISHU_APP_SECRET: APP_SECRET },
+  });
+  const platform = feishuPlatform();
+  await listen(platform.server);
+  const port = platform.server.address().port;
+  const { default: setup, encodeFrame, decodeFrame } = await import(new URL("../plugins/feishu/index.ts", import.meta.url).href);
+  setup(api, {
+    default_user: "im-user",
+    users: { ou_b: "alice" },
+    domain: `http://127.0.0.1:${port}`, // 飞书原生 domain 配置:直指回环(全局 fetch/WS=真实 socket,零注入)
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sk = (t) => `feishu:${t}`; // sessionKey 两段形制(copilot.ts sessionKeyOf 同形制)
+  const deliver = channelDeliver(core, "feishu");
+
+  /** 事件信封(v2 schema,同真飞书长连接推送形制)。 */
+  const envelope = (msgId, chatId, text, { openId = "ou_a", senderType = "user", type = "text", content = null } = {}) =>
+    JSON.stringify({
+      schema: "2.0",
+      header: { event_id: `evt-${msgId}`, event_type: "im.message.receive_v1", create_time: String(realNow()) },
+      event: {
+        sender: { sender_type: senderType, sender_id: { open_id: openId } },
+        message: { message_id: msgId, chat_id: chatId, message_type: type, content: content ?? JSON.stringify({ text }) },
+      },
+    });
+  const frameOf = (msgId, sum, seq, payload) =>
+    encodeFrame({
+      SeqID: 1,
+      LogID: 1,
+      service: 42,
+      method: 1,
+      headers: [
+        { key: "type", value: "event" },
+        { key: "message_id", value: msgId },
+        { key: "sum", value: String(sum) },
+        { key: "seq", value: String(seq) },
+        { key: "trace_id", value: "t-e2e" },
+      ],
+      payload,
+    });
+  const evtFrame = (msgId, chatId, text, opt = {}) => frameOf(msgId, 1, 0, new TextEncoder().encode(envelope(msgId, chatId, text, opt)));
+  const acks = () =>
+    platform.hub.frames.filter((f) => {
+      const fr = decodeFrame(f.bytes);
+      return fr.method === 1 && fr.payload !== undefined && Buffer.from(fr.payload).toString("utf8").startsWith('{"code":200');
+    }).length;
+  const pings = () =>
+    platform.hub.frames.filter((f) => {
+      const fr = decodeFrame(f.bytes);
+      return fr.method === 0 && fr.headers[0]?.value === "ping";
+    }).length;
+
+  try {
+    // ⓪ 接入自证:端点发现 → WS 握手(真实 undici 客户端 ↔ 真实回环 WS 服务端)
+    ok(await platform.hub.wait(() => platform.hub.connects > 0, 3000), "⓪ setup 即连:端点发现→WS 握手(真实 socket,非注入)");
+    ok(platform.state.endpointHits === 1 && platform.state.tokenHits === 0, "⓪ 端点发现仅 1 次;token 未提前取(出站才取)");
+
+    // ① 入站入队 + ACK + 非 user 拒入
+    const f1 = evtFrame("om_1", "oc_p1", "hello");
+    platform.hub.push(f1);
+    ok(await platform.hub.wait(() => core.inbox.length === 1, 2000), "① 合法事件帧→重组→派发→入队(真实 socket 入站)");
+    const e1 = core.inbox[0];
+    ok(e1?.target === "oc_p1" && e1?.user === "im-user" && e1?.text === "hello", "① target/user/text 对位(未映射 open_id→default_user)");
+    ok(e1?.raw?.open_id === "ou_a", "① raw 保留 open_id(会话归属证据)");
+    ok(await platform.hub.wait(() => acks() >= 1, 1000), "① ACK 回发(code:200,派发完成);飞书插件无消息级去重=已知边界(核心层兜底,见 ⑦)");
+    platform.hub.push(evtFrame("om_b", "oc_p1", "bot 消息", { senderType: "app" }));
+    await sleep(150);
+    ok(core.inbox.length === 1, "① 非 user 发送者(app)不入库");
+
+    // ② 分片重组(sum/seq)
+    const env2 = envelope("om_2", "oc_p1", "分片长文:" + "x".repeat(400));
+    const b2 = new TextEncoder().encode(env2);
+    const half = Math.ceil(b2.length / 2);
+    platform.hub.push(frameOf("om_2", 2, 0, b2.subarray(0, half)));
+    platform.hub.push(frameOf("om_2", 2, 1, b2.subarray(half)));
+    ok(await platform.hub.wait(() => core.inbox.length === 2, 2000), "② sum=2 正序分片→重组→入队(2 帧=1 入队)");
+    const env3 = envelope("om_3", "oc_p1", "乱序长文:" + "y".repeat(400));
+    const b3 = new TextEncoder().encode(env3);
+    const half3 = Math.ceil(b3.length / 2);
+    platform.hub.push(frameOf("om_3", 2, 1, b3.subarray(half3)));
+    platform.hub.push(frameOf("om_3", 2, 0, b3.subarray(0, half3)));
+    ok(await platform.hub.wait(() => core.inbox.length === 3, 2000), "② 乱序分片(先 seq1 后 seq0)→重组→入队");
+    platform.hub.push(frameOf("om_4", 2, 5, b3));
+    await sleep(150);
+    ok(core.inbox.length === 3, "② 坏分片元数据(seq≥sum)→整条丢弃不崩");
+
+    // ③ 归属与 mention 剥离
+    platform.hub.push(evtFrame("om_5", "oc_p1", "映射测试", { openId: "ou_b" }));
+    ok(await platform.hub.wait(() => core.inbox.length === 4, 2000) && core.inbox.at(-1).user === "alice", "③ users 映射:已映射 open_id→alice");
+    platform.hub.push(evtFrame("om_6", "oc_p1", "@_user_1 查状态", { openId: "ou_c" }));
+    ok(await platform.hub.wait(() => core.inbox.length === 5, 2000) && core.inbox.at(-1).text === "查状态", "③ @_user_1 mention 剥离后入队(未映射→default_user)");
+
+    // ④ 线程回复与回退(AG-UI 消费链:deliver=会话单位)
+    platform.hub.push(evtFrame("om_r", "oc_r", "要查一下"));
+    await platform.hub.wait(() => core.inbox.at(-1)?.text === "要查一下", 2000);
+    await deliver("oc_r", docOf(sk("oc_r"), "回复:正在查"));
+    const out4 = platform.state.calls.at(-1);
+    ok(out4?.kind === "reply" && out4.mid === "om_r" && JSON.parse(out4.body.content).text.includes("回复:正在查"), "④ 入站历史→线程回复(reply 到原消息,非新会话)");
+    platform.state.failReply = true;
+    platform.hub.push(evtFrame("om_r2", "oc_r2", "另一会话"));
+    await platform.hub.wait(() => core.inbox.at(-1)?.text === "另一会话", 2000);
+    await deliver("oc_r2", docOf(sk("oc_r2"), "回复:收到"));
+    const outs4 = platform.state.calls.slice(-2);
+    ok(outs4.some((c) => c.kind === "reply" && c.mid === "om_r2") && outs4.some((c) => c.kind === "send" && c.body.receive_id === "oc_r2"), "④ reply 4xx→回退 chat 直发(投递失败=显式抛,不静默)");
+    platform.state.failReply = false;
+
+    // ⑤ 出站细节(token 缓存/长文/OutputDoc 渲染)
+    const tok5 = platform.state.tokenHits;
+    await deliver("oc_p1", docOf(sk("oc_p1"), "多轮第二句"));
+    await deliver("oc_r", docOf(sk("oc_r"), "报告正文", { format: "report" }));
+    ok(platform.state.tokenHits === tok5, "⑤ token 缓存:两次出站 0 次重取 token");
+    await deliver("oc_p1", docOf(sk("oc_p1"), "y".repeat(8100)));
+    const long5 = platform.state.calls.at(-1);
+    const long5Text = JSON.parse(long5.body.content).text;
+    ok(long5Text.endsWith("…") && long5Text.length === 8000, "⑤ >8000 字符→… 显式截断(不静默)");
+    await deliver("oc_p1", docOf(sk("oc_p1"), "文档正文", { format: "brief" }));
+    ok(JSON.parse(platform.state.calls.at(-1).body.content).text.includes("文档正文"), "⑤ OutputDoc 整份文档→渲染后发(AG-UI 文档单位)");
+
+    // ⑥ 会话隔离(群/私聊不串台)
+    platform.hub.push(evtFrame("om_g", "oc_g", "群消息"));
+    platform.hub.push(evtFrame("om_p", "oc_p", "私聊消息"));
+    ok(await platform.hub.wait(() => core.inbox.length === 9, 2000), "⑥ 群/私聊各自入队(target=各自 chat_id)");
+    await deliver("oc_g", docOf(sk("oc_g"), "群内回复"));
+    await deliver("oc_p", docOf(sk("oc_p"), "私聊回复"));
+    const out6 = platform.state.calls.slice(-2);
+    ok(out6.some((c) => c.kind === "reply" && c.mid === "om_g") && out6.some((c) => c.kind === "reply" && c.mid === "om_p"), "⑥ 群/私聊各回各自最后一条(线程回复不串会话)");
+
+    // ⑦ 重放与心跳
+    const before7 = core.inbox.length;
+    const ing7 = core.ingestCalls;
+    platform.hub.push(f1);
+    await sleep(200);
+    ok(core.inbox.length === before7, "⑦ 字节级重放→核心收件箱事件级幂等拦截(不重复派单)");
+    ok(core.ingestCalls > ing7, "⑦ 重放到达 ingest(插件层无去重由核心层兜底=诚实证据,见 runbook 已知限制)");
+    ok(await platform.hub.wait(() => pings() >= 1, 3000), "⑦ ping 心跳控制帧已发出(ClientConfig PingInterval=1s)");
+
+    // ⑧ 断连重连与 onStop 零悬挂
+    platform.hub.dropAll();
+    ok(await platform.hub.wait(() => platform.hub.connects === 2 && platform.state.endpointHits === 2, 5000), "⑧ 服务端断连→重连(重做端点发现+握手,ReconnectInterval=1s)");
+    for (const fn of core.stops) await fn();
+    await sleep(100);
+    ok(platform.hub.sockets.size === 0, "⑧ onStop 后 WS 句柄已关(零悬挂)");
+    const closed = await closeWithin(platform.server, 2000);
+    const refused = closed && (await rawFetch(`http://127.0.0.1:${port}/open-apis/im/v1/messages`, { method: "POST", body: "{}" }).then(() => false, () => true));
+    ok(!!refused, "⑧ 关闭后端口拒连(无残留监听)");
+    ok(platform.state.misses === 0, "⑧ 全程出站均为预期 API(无串台)");
+  } finally {
+    safeClose(platform.server);
+    rmSync(core.stateDir, { recursive: true, force: true });
   }
 }
 
@@ -821,7 +1217,7 @@ async function selftestWecom() {
   }
 }
 
-const SELFTESTS = { telegram: selftestTelegram, slack: selftestSlack, wecom: selftestWecom };
+const SELFTESTS = { telegram: selftestTelegram, slack: selftestSlack, wecom: selftestWecom, feishu: selftestFeishu };
 
 async function runSelftest(which) {
   const names = which === "all" ? Object.keys(SELFTESTS) : [which];
@@ -879,11 +1275,12 @@ function collectLiveEnv(manifestEnv, secretValues, missing) {
   const env = {};
   for (const d of manifestEnv ?? []) {
     const val = process.env[d.name];
-    if (!val) missing.push(`env.${d.name}`);
-    else {
-      env[d.name] = val;
-      secretValues.push(val);
+    if (!val) {
+      if (d.required !== false) missing.push(`env.${d.name}`); // required:false=可不配(如 feishu BRIDGE_AUTH)
+      continue;
     }
+    env[d.name] = val;
+    secretValues.push(val);
   }
   return env;
 }
@@ -1129,14 +1526,223 @@ async function runLive(channel, opts) {
   process.exit(fails || badStep ? 1 : 0);
 }
 
+// ───────────────────────── 真机模式:feishu(WS 长连接,无 webhook/回调面) ─────────────────────────
+
+const LIVE_STEPS_FEISHU = [
+  {
+    id: "B1",
+    item: "issue #6-1/2 真实接入+入站→出站闭环",
+    title: "真人私聊 → 入站 → 自动回复回原会话(线程回复)",
+    action: "在飞书客户端向 bot 发一条私聊文本(任意内容,建议含「真机验收 B1」);回车后工具消费入站并自动回复(AG-UI 消费链:OutputDoc 整份快照 → stream 替换 → 线程回复)。",
+    criteria: "工具出现「入站」记录(target=chat_id);飞书侧回复出现在原会话(挂原消息线程;reply 失败回退 chat 直发也记录)。",
+  },
+  {
+    id: "B2",
+    item: "issue #6-3 群聊隔离",
+    title: "群聊隔离与 @_user_1 剥离",
+    action: "把 bot 拉进测试群:在群里发一条 @机器人 的消息,再发一条不 @ 的。(飞书无触发词门控:群消息全入队,本步验隔离不验门控。)",
+    criteria: "两条都入队且 target=群 chat_id(@_user_1 剥后入队);回复到群会话,与私聊不串台。",
+  },
+  {
+    id: "B3",
+    item: "issue #6-5 多轮与长文本",
+    title: "多轮对话 + 长文本截断",
+    action: "同一会话连续 3 轮以上对话;再粘贴 5000+ 字符长文本;回车后工具自动发 8100 字符探针文档。",
+    criteria: "多轮上下文正常、回复都回原会话;8100 字符被插件截为 8000+…(显式截断非静默);OutputDoc 整份快照替换=新消息(飞书无编辑面)。",
+  },
+  {
+    id: "B4",
+    item: "issue #6-4 重放与 onStop",
+    title: "重放幂等 + onStop 零悬挂",
+    action: "工具自动重放捕获到的入站事件帧(字节级重注入)并执行 onStop;你只需确认平台侧没有出现重复回复。",
+    criteria: "重放不重复派单(核心收件箱事件级幂等兜底——飞书插件无消息级去重,见 runbook 已知限制);onStop 后 WS 句柄关闭、无悬挂。",
+  },
+];
+
+async function runLiveFeishu(opts) {
+  if (!process.stdin.isTTY) throw new UsageError("live 模式需要交互终端(逐步清单要人工判定)");
+  let rawText;
+  try {
+    rawText = readFileSync(opts.config, "utf8");
+  } catch {
+    throw new UsageError(`读不到配置文件:${opts.config}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (e) {
+    throw new UsageError(`配置不是合法 JSON:${e instanceof Error ? e.message : e}`);
+  }
+  const entry = pickEntry(parsed, "feishu");
+  const { default: setup, manifest } = await import(new URL("../plugins/feishu/index.ts", import.meta.url).href);
+  const secretValues = [];
+  const missing = [];
+  // 凭据供给(issue #22 终态):config 里的 env:VAR 引用 + manifest.env 声明键都从 process.env 取;required:false 键不强求。
+  const resolved = resolveEnv(entry.config, secretValues, missing);
+  const envMap = collectLiveEnv(manifest?.env, secretValues, missing);
+  if (missing.length) throw new UsageError(`缺少凭据供给(仅报键名/引用名,不打印任何值;不跑半截,请全部供给后重跑): ${missing.join(", ")}`);
+  const { api, core } = makeCore({ secrets: secretValues, env: envMap });
+  const recFetch = async (url, init = {}) => {
+    core.logs.push(`出站 ${init.method ?? "GET"} ${String(url)} ${redactAll(init.body ?? "", secretValues).slice(0, 200)}`);
+    return fetch(url, init);
+  };
+  const wsHub = makeLiveWsHub();
+  const configForSetup = {};
+  for (const [k, v] of Object.entries(resolved)) if (!DEAD_CONFIG_KEYS.has(k)) configForSetup[k] = v;
+  configForSetup.fetch = recFetch;
+  configForSetup.ws_factory = wsHub.factory; // 真实 global WebSocket + 字节 tee(捕获→重放探针);真网关真 socket
+  setup(api, configForSetup);
+
+  const deliver = channelDeliver(core, "feishu");
+  const sk = (t) => `feishu:${t}`;
+  const results = [];
+  const defects = [];
+  const auto = [];
+
+  // —— 自动探针 A1:WS 长连接接入自证(端点发现 → 握手 → 心跳) ——
+  console.log("\n── 自动探针 A1:WS 长连接接入自证(端点发现 → 握手 → 心跳) ──");
+  const connected = await new Promise((res) => {
+    const t0 = realNow();
+    const tick = () => (wsHub.sock?.readyState === 1 || realNow() - t0 > 10_000 ? res(wsHub.sock?.readyState === 1) : setTimeout(tick, 100));
+    tick();
+  });
+  auto.push(["WS 长连接建立(端点发现+握手,真实网关)", connected, connected ? `WS 已连(connects=${wsHub.connects})` : "10s 未连上:检查飞书应用是否开通长连接模式(凭据错/无权限同此)"]);
+  if (!connected) {
+    defects.push("WS 长连接未建立:本插件走 WS 长连接(非回调 URL)。若飞书后台只配了「事件订阅=回调 URL」(ENCRYPT_KEY/VERIFICATION_TOKEN 属该模式,本插件不消费),请把应用事件订阅方式改为「使用长连接接收事件」后重跑。");
+    const reportPath = opts.report ?? "e2e-feishu-report.md";
+    writeFileSync(reportPath, `# feishu 真机验收报告\n\n- 生成时间:${new Date().toISOString()}\n- 结果:FAIL(WS 长连接未建立,未跑半截)\n\n## 缺陷列表\n\n- ${defects.join("\n- ")}\n`);
+    console.log(`\n报告已写入 ${reportPath}`);
+    process.exit(1);
+  }
+  console.log("WS 已连接(真实网关);等待真实消息…");
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const consumed = new Set();
+
+  /** 消费新入站(AG-UI 消费链):每条 → OutputDoc 快照 → stream 替换 → 线程回复回原会话。 */
+  const drainInbox = async () => {
+    const fresh = core.inbox.filter((m) => !consumed.has(m.id));
+    for (const m of fresh) {
+      consumed.add(m.id);
+      console.log(`  入站 [${m.target}] ${m.user}: ${m.text.slice(0, 60)}`);
+      try {
+        await deliver(m.target, docOf(sk(m.target), `E2E 回执: ${m.text.slice(0, 20)}`));
+        console.log("  → 已自动回执(AG-UI 消费链:OutputDoc 快照→stream 替换→线程回复),请在飞书侧确认回执出现在原会话");
+      } catch (e) {
+        defects.push(`投递失败(投递未确认):${e instanceof Error ? e.message : e}`);
+        console.log(`  → 投递失败:${e instanceof Error ? e.message : e}`);
+      }
+    }
+  };
+
+  // —— 交互清单 B1–B4 ——
+  for (const step of LIVE_STEPS_FEISHU) {
+    console.log(`\n── ${step.id} ${step.title}(${step.item})──`);
+    console.log(`操作:${step.action}`);
+    console.log(`判定标准:${step.criteria}`);
+    if (step.id === "B4") {
+      const before = core.inbox.length;
+      const ing = core.ingestCalls;
+      if (wsHub.captured.length === 0) {
+        auto.push(["重放捕获入站 → 不重复派单", false, "未捕获到真实入站(请先完成 B1–B3)"]);
+        ok(false, "自动[feishu] 重放探针:未捕获到真实入站");
+      } else {
+        for (const bytes of wsHub.captured) wsHub.replay(bytes);
+        const dup = core.inbox.length > before;
+        auto.push(["重放捕获入站 → 不重复派单", !dup, `重放 ${wsHub.captured.length} 帧;ingest ${ing}→${core.ingestCalls},收件箱 ${before}→${core.inbox.length}(核心收件箱事件级幂等兜底)`]);
+        ok(!dup, `自动[feishu] 重放入站不重复派单`);
+      }
+      for (const fn of core.stops) await fn();
+      auto.push(["onStop 关闭 WS 句柄", true, "句柄关闭+计时器清除"]);
+      await rl.question("[回车继续]");
+      break;
+    }
+    console.log(`当前入队(${core.inbox.length} 条):${core.inbox.map((m) => `[${m.target}] ${m.text}`).join(" | ").slice(0, 300) || "(无)"}`);
+    await rl.question("[发完消息后回车;工具将消费并自动回执]");
+    await drainInbox();
+    if (step.id === "B3") {
+      const last = core.inbox.at(-1);
+      if (last) {
+        try {
+          await deliver(last.target, docOf(sk(last.target), "y".repeat(8100)));
+          console.log("  → 8100 字符探针文档已发(8000+… 截断),请在飞书侧确认");
+        } catch (e) {
+          defects.push(`长文本探针失败:${e instanceof Error ? e.message : e}`);
+        }
+      }
+    }
+    const verdict = (await rl.question("判定(通过=回车 / n=不通过 / s=跳过):")).trim().toLowerCase();
+    const note = (await rl.question("备注(可空):")).trim();
+    const okStep = verdict !== "n" && verdict !== "s";
+    if (verdict === "n") defects.push(`${step.id} ${step.title}:人工判定不通过——${note}`);
+    results.push({
+      id: step.id,
+      item: step.item,
+      mode: "交互",
+      verdict: verdict === "s" ? "跳过" : okStep ? "通过" : "不通过",
+      evidence: `入队 ${core.inbox.length} 条;出站 ${core.logs.filter((l) => l.startsWith("出站")).length} 条`,
+      note,
+    });
+  }
+  rl.close();
+
+  // —— 报告 ——
+  const reportPath = opts.report ?? "e2e-feishu-report.md";
+  const skelConfig = {};
+  for (const [k, v] of Object.entries(entry.config)) {
+    const secretish = /(secret|token|key|password)/i.test(k);
+    skelConfig[k] = typeof v === "string" && v.startsWith("env:") ? v : secretish && typeof v === "string" ? "[REDACTED](改用 env:VAR)" : v;
+  }
+  const skeletonSafe = redactAll(
+    JSON.stringify({ module: `<stateDir>/plugins/feishu/index.ts`, name: entry.name ?? "feishu", enabled: true, permissions: ["channel"], config: skelConfig }, null, 2),
+    secretValues,
+  );
+  for (const [name, pass, ev] of auto) results.push({ id: "A", item: name, mode: "自动", verdict: pass ? "通过" : "不通过", evidence: ev, note: "" });
+  const lines = [
+    `# feishu 真机验收报告`,
+    ``,
+    `- 生成时间:${new Date().toISOString()}`,
+    `- 命令:\`node tools/e2e-channels.mjs --live feishu --config ${opts.config} --report ${reportPath}\``,
+    `- 结果:${fails ? "存在 FAIL/不通过项" : "自动项全过;交互项见结果表"}`,
+    ``,
+    "## 配置骨架(凭据已隐去:凭据不进 config,经 process.env / cospi env set 供给)",
+    "",
+    "```json",
+    skeletonSafe,
+    "```",
+    "",
+    "## 结果表",
+    "",
+    "| # | 验收项 | 方式 | 结果 | 证据 |",
+    "| --- | --- | --- | --- | --- |",
+    ...results.map((r) => `| ${r.id} | ${r.item} | ${r.mode} | ${r.verdict} | ${redactAll(r.evidence, secretValues)}${r.note ? `(${redactAll(r.note, secretValues)})` : ""} |`),
+    "",
+    "## 缺陷列表",
+    "",
+    ...(defects.length ? defects.map((d) => `- ${redactAll(d, secretValues)}`) : ["- (无)"]),
+    "",
+    "## 复现命令",
+    "",
+    "```bash",
+    `node tools/e2e-channels.mjs --selftest feishu`,
+    `node tools/e2e-channels.mjs --live feishu --config ${opts.config}`,
+    "```",
+  ];
+  writeFileSync(reportPath, `${lines.join("\n")}\n`);
+  console.log(`\n报告已写入 ${reportPath}`);
+  const badStep = results.some((r) => r.verdict === "不通过");
+  process.exit(fails || badStep ? 1 : 0);
+}
+
 // ───────────────────────── CLI ─────────────────────────
 
 function usage() {
   console.log(`用法:
-  node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|all>
-  node tools/e2e-channels.mjs --live <telegram|slack|wecom> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>]
+  node tools/e2e-channels.mjs --selftest <telegram|slack|wecom|feishu|all>
+  node tools/e2e-channels.mjs --live <telegram|slack|wecom|feishu> --config <plugins.json 片段> [--report <out.md>] [--port <N>] [--host <addr>]
   --live 凭据供给:插件 manifest.env 声明的键直接从 process.env 取(键名无命名空间,如 TELEGRAM_BOT_TOKEN/
-  TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN;空串视同缺失;缺任一项在跑任何探针前统一报错退出,不跑半截)`);
+  TELEGRAM_WEBHOOK_SECRET/COSPI_TOKEN、FEISHU_APP_ID/FEISHU_APP_SECRET;required:false 键如 BRIDGE_AUTH 不强求;
+  空串视同缺失;缺任一项在跑任何探针前统一报错退出,不跑半截)`);
 }
 
 async function main() {
@@ -1145,7 +1751,7 @@ async function main() {
     const i = argv.indexOf(flag);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const channels = ["telegram", "slack", "wecom"];
+  const channels = ["telegram", "slack", "wecom", "feishu"];
   try {
     if (argv.includes("--selftest")) {
       const which = get("--selftest");
@@ -1158,7 +1764,9 @@ async function main() {
       if (!channel || !channels.includes(channel)) throw new UsageError(`--live 需要 ${channels.join("|")}`);
       const config = get("--config");
       if (!config) throw new UsageError("--live 需要 --config <plugins.json 片段>");
-      await runLive(channel, { config, report: get("--report"), port: get("--port") ? Number(get("--port")) : undefined, host: get("--host") });
+      const liveOpts = { config, report: get("--report"), port: get("--port") ? Number(get("--port")) : undefined, host: get("--host") };
+      if (channel === "feishu") await runLiveFeishu(liveOpts);
+      else await runLive(channel, liveOpts);
       return;
     }
     usage();
