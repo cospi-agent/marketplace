@@ -2,10 +2,10 @@
 // 跑法:node plugins/macos-tray/test.mjs
 // 覆盖:①helper 缺席/启动/退出 ②并行工单计数(开单入集、终态出集、重复开单去重)
 // ③stdio 残行重组 ④token 动作(成功/关闭/文件缺失)与**凭据零泄漏**断言
-// ⑤restart_cmd 缺席拒绝与派发 ⑥expose 乐观翻转 + 探针实测校正 ⑦onStop 杀 helper。
+// ⑤restart_cmd 缺席拒绝与派发 ⑥对外暴露态只读自 gw.json 的 host ⑦onStop 杀 helper。
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeApi, mockFetch, res, emitEvent, ok, finish } from "../../test/harness.mjs";
+import { makeApi, emitEvent, ok, finish } from "../../test/harness.mjs";
 
 const { default: setup } = await import("./index.ts");
 
@@ -50,8 +50,9 @@ class FakeChild {
 }
 
 /** 起一个带假 helper 的插件实例。 */
-function boot(cfg = {}, env = {}) {
+function boot(cfg = {}, { env = {}, seed } = {}) {
   const { api, calls } = makeApi({ secrets: [SECRET], env });
+  if (seed !== undefined) writeFileSync(join(api.stateDir, "gw.json"), seed);
   const child = new FakeChild();
   const spawns = [];
   const spawn = (cmd, args, opts) => {
@@ -182,65 +183,48 @@ function boot(cfg = {}, env = {}) {
   ok(spawns.length === 1, "restart_cmd 未配置 → 零子进程");
 }
 {
-  const { child, spawns, calls } = boot({ restart_cmd: "launchctl kickstart -k gui/501/com.cospi.daemon" });
+  const { child, spawns, calls } = boot({ restart_cmd: "cospi service restart" });
   child.feed('{"id":6,"op":"action","action":"restart"}\n');
   const sh = spawns.find((s) => s.cmd === "/bin/sh");
-  ok(sh && sh.args.join(" ").includes("launchctl kickstart"), "restart_cmd 配置后 → 经 sh -c 派发");
+  ok(sh && sh.args.join(" ").includes("cospi service restart"), "restart_cmd 配置后 → 经 sh -c 派发");
   ok(sh && sh.opts?.detached === true, "重启子进程 detached(daemon 自己会先死)");
   ok(calls.logs.some((l) => l.includes("派发重启")), "重启派发留痕");
 }
 
-// ---- ⑥ 公网暴露:乐观翻转 + 探针校正 ----
+// ---- ⑥ 对外暴露态:唯一真源是 gw.json 的 host(只读指示,不是开关) ----
 {
-  const { child, calls } = boot({ expose_cmd: "echo up", unexpose_cmd: "echo down" });
-  child.feed('{"id":7,"op":"action","action":"expose","value":true}\n');
-  ok(child.written.some((l) => l.includes('"id":7')), "expose 回包带配对 id");
-  const frames = child.written.map((l) => JSON.parse(l));
-  ok(frames.some((f) => f.t === "state" && f.exposed === true), "expose=true → 立即推 exposed:true");
+  const { child } = boot();
+  ok(child.last().exposed === false, "无 gw.json → exposed:false(宁可少报,不把没暴露的报成暴露)");
+}
+{
+  const cases = [
+    ["0.0.0.0", true, "IPv4 通配"],
+    ["::", true, "IPv6 通配"],
+    ["192.168.3.105", true, "具体网卡 IP"],
+    ["127.0.0.1", false, "IPv4 环回"],
+    ["localhost", false, "localhost"],
+    ["::1", false, "IPv6 环回"],
+  ];
+  for (const [host, want, label] of cases) {
+    const { child } = boot({}, { seed: JSON.stringify({ host }) });
+    ok(child.last().exposed === want, `host="${host}"(${label}) → exposed:${want}`);
+  }
+}
+{
+  const { child } = boot({}, { seed: "{ 坏 JSON" });
+  ok(child.last().exposed === false, "gw.json 坏 → 按环回处理");
+  const { child: empty } = boot({}, { seed: JSON.stringify({ host: "" }) });
+  ok(empty.last().exposed === false, "host 空串 → 按环回处理");
+  const { child: noHost } = boot({}, { seed: JSON.stringify({ port: 3480 }) });
+  ok(noHost.last().exposed === false, "gw.json 无 host 字段 → 按环回处理");
+}
+{
+  // expose 已从协议里删除:菜单点它只会走 default 分支回错误,不再改任何状态
+  const { child } = boot({}, { seed: JSON.stringify({ host: "0.0.0.0" }) });
   child.written.length = 0;
-  child.feed('{"id":8,"op":"action","action":"expose","value":false}\n');
-  const off = child.written.map((l) => JSON.parse(l)).find((f) => f.t === "state");
-  ok(off && off.exposed === false, "expose=false → 推 exposed:false");
-}
-{
-  const { child, calls } = boot({
-    probe_url: "https://tunnel.example.test/ping",
-    probe_interval_s: 5,
-    expose_cmd: "cloudflared tunnel --url http://127.0.0.1:7787",
-  });
-  ok(calls.every.length === 1 && calls.every[0].seconds === 5, "probe_url → 注册定时探针(间隔可配)");
-  child.feed('{"id":9,"op":"action","action":"expose","value":true}\n');
-  ok(child.written.some((l) => JSON.parse(l).exposed === true), "翻转后先乐观置 true");
-  const probe = calls.every[0].job;
-  await probe();
-  const corrected = child.written.map((l) => JSON.parse(l)).filter((f) => f.t === "state").at(-1);
-  ok(corrected.exposed === false, "探针不可达 → 实测校正回 false(进程起来 ≠ 公网可达)");
-  ok(calls.logs.some((l) => l.includes("探针失败") || l.includes("实测")), "探针结果留痕");
-}
-{
-  const { api, calls } = makeApi();
-  const { fetch, calls: probeCalls } = mockFetch(() => res(200, {}));
-  const child = new FakeChild();
-  setup(api, {
-    helper_cmd: ["TrayBar"],
-    probe_url: "https://tunnel.example.test/ping",
-    expose_cmd: "cloudflared tunnel --url http://127.0.0.1:7787",
-    spawn: () => child,
-    fetch,
-  });
-  child.feed('{"id":10,"op":"action","action":"expose","value":true}\n');
-  ok(child.written.some((l) => JSON.parse(l).exposed === true), "注入 fetch 前:乐观置 true");
-  await calls.every[0].job();
-  const last = child.written.map((l) => JSON.parse(l)).filter((f) => f.t === "state").at(-1);
-  ok(last.exposed === true, "探针 200 → 实测可达,保持 true");
-  ok(
-    probeCalls.length === 1 && probeCalls[0].url === "https://tunnel.example.test/ping" && probeCalls[0].method === "GET",
-    "探针只走注入 fetch 的 GET(零真网络、零凭据头)",
-  );
-  ok(
-    probeCalls.every((c) => !Object.keys(c.headers).includes("authorization")),
-    "探针请求不带任何鉴权头",
-  );
+  child.feed('{"id":7,"op":"action","action":"expose","value":true}\n');
+  ok(child.last().ok === false, "残留的 expose 请求 → 回 ok:false");
+  ok(child.written.length === 1, "只回一帧错误,不附带 state 帧(暴露态不被动)");
 }
 
 // ---- ⑦ onStop ----

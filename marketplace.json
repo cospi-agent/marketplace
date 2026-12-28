@@ -934,16 +934,16 @@
     },
     {
       "name": "macos-tray",
-      "version": "1.0.0",
-      "description": "macOS 菜单栏托盘的 daemon 侧适配器:经 NDJSON over stdio 拉起并看护 SwiftPM 菜单栏 helper(源码分发,不预编译、零入站面)。菜单栏常驻并行工单数(只吃 ticket.created/stage.changed 域事件计数,不查库),一键开 Panel / 重启服务 / 切公网暴露 / 复制 daemon 凭据;公网可达态由 probe_url 实测校正(隧道进程起来 ≠ 公网真可达)。配置:{helper_cmd?, restart_cmd?, expose_cmd?, unexpose_cmd?, probe_url?, probe_interval_s?, done_stages?, panel_url?, token_action?};无 env 依赖,凭据不进 config。",
+      "version": "1.0.1",
+      "description": "macOS 菜单栏托盘的 daemon 侧适配器:经 NDJSON over stdio 拉起并看护 SwiftPM 菜单栏 helper(源码分发,不预编译;零入站面、零出站)。菜单栏常驻并行工单数(只吃 ticket.created/stage.changed 域事件计数,不查库)与当前监听面(读 gw.json 的 host,只读指示、非开关),一键开 Panel / 重启服务 / 复制 daemon 凭据。配置:{helper_cmd?, restart_cmd?, done_stages?, panel_url?, token_action?};无 env 依赖,凭据不进 config。",
       "author": "cospi",
       "category": "devtools",
       "verified": "mock",
-      "permissions": ["events", "cron"],
+      "permissions": ["events"],
       "requires_host": ["local-process", "stdio"],
       "min_core_version": "0.3.0",
       "file": "plugins/macos-tray/index.ts",
-      "sha256": "eddb58966bcb2965e8335f6f7c3e4152bda8e584354fc14557d32613a6a1866f"
+      "sha256": "ad98cac6a2e65c4d3a2f1efebd02b6a5329d7fdfaacdf8dcd700ac1003345dec"
     }
   ]
 }

@@ -1,13 +1,13 @@
 // TrayBar —— macos-tray 插件的 macOS 菜单栏 helper(源码分发,不预编译)。
 //
-// 职责边界:只做「显示 + 转发」。所有业务判断(并行工单计数、公网可达性实测、
-// 重启/隧道命令怎么跑)都在 daemon 侧插件 `../index.ts` 里;本文件不查库、不猜配置。
+// 职责边界:只做「显示 + 转发」。所有业务判断(并行工单计数、当前监听面是什么、
+// 重启命令怎么跑)都在 daemon 侧插件 `../index.ts` 里;本文件不查库、不猜配置。
 //
 // 行协议(NDJSON,一行一个 JSON 对象):
 //   入站  {"t":"state","active":3,"done":12,"exposed":false,"panel":"http://127.0.0.1:7788/"}
 //   入站  {"id":7,"ok":true,"secret":"…"}            // 动作回包;ok=false 时带 text
 //   出站  {"id":7,"op":"action","action":"restart"}
-//   出站  {"id":9,"op":"action","action":"expose","value":true}
+//   出站  {"id":9,"op":"action","action":"token"}
 //
 // 安全边界:`token` 回包里的 `secret` 是**整份 daemon 受信令牌**,写进系统剪贴板后
 // 任何本机进程都能读它,且会被通用剪贴板同步到同 Apple ID 的其他设备。这是插件作者
@@ -89,9 +89,10 @@ final class Tray: NSObject, NSMenuDelegate {
         restart.target = self
         menu.addItem(restart)
 
-        let expose = NSMenuItem(title: "公网可访问", action: #selector(toggleExpose(_:)), keyEquivalent: "")
-        expose.target = self
-        expose.state = exposed ? .on : .off
+        // 只读指示:监听面在 daemon 启动时定死,菜单里改它不改变任何事。
+        // 真要收暴露面:编辑 gw.json 的 host 为 127.0.0.1,再重启服务。
+        let expose = NSMenuItem(title: "公网可访问:\(exposed ? "开" : "关")", action: nil, keyEquivalent: "")
+        expose.isEnabled = false
         menu.addItem(expose)
 
         let token = NSMenuItem(title: "复制 daemon token", action: #selector(copyToken(_:)), keyEquivalent: "")
@@ -152,10 +153,9 @@ final class Tray: NSObject, NSMenuDelegate {
         }
     }
 
-    private func send(_ action: String, value: Any? = nil) {
+    private func send(_ action: String) {
         seq += 1
-        var obj: [String: Any] = ["id": seq, "op": "action", "action": action]
-        if let value = value { obj["value"] = value }
+        let obj: [String: Any] = ["id": seq, "op": "action", "action": action]
         guard let data = try? JSONSerialization.data(withJSONObject: obj),
               let line = String(data: data, encoding: .utf8)
         else { return }
@@ -177,13 +177,6 @@ final class Tray: NSObject, NSMenuDelegate {
     @objc private func restart(_ sender: NSMenuItem) {
         flash("重启中…")
         send("restart")
-    }
-
-    @objc private func toggleExpose(_ sender: NSMenuItem) {
-        let want = !exposed
-        exposed = want
-        send("expose", value: want)
-        render()
     }
 
     @objc private func copyToken(_ sender: NSMenuItem) {
