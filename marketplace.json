@@ -1,7 +1,7 @@
 {
   "name": "cospi plugins",
   "manifest_version": 1,
-  "updated": "2026-12-20",
+  "updated": "2026-12-28",
   "plugins": [
     {
       "name": "deepwiki",
@@ -931,6 +931,19 @@
       "manifest_version": 1,
       "file": "plugins/sls-shipper/index.ts",
       "sha256": "f33d091c0686a4779a50fd620e26227b1317f87fc172aabd39e39ad42abcc5ef"
+    },
+    {
+      "name": "macos-tray",
+      "version": "1.0.0",
+      "description": "macOS 菜单栏托盘的 daemon 侧适配器:经 NDJSON over stdio 拉起并看护 SwiftPM 菜单栏 helper(源码分发,不预编译、零入站面)。菜单栏常驻并行工单数(只吃 ticket.created/stage.changed 域事件计数,不查库),一键开 Panel / 重启服务 / 切公网暴露 / 复制 daemon 凭据;公网可达态由 probe_url 实测校正(隧道进程起来 ≠ 公网真可达)。配置:{helper_cmd?, restart_cmd?, expose_cmd?, unexpose_cmd?, probe_url?, probe_interval_s?, done_stages?, panel_url?, token_action?};无 env 依赖,凭据不进 config。",
+      "author": "cospi",
+      "category": "devtools",
+      "verified": "mock",
+      "permissions": ["events", "cron"],
+      "requires_host": ["local-process", "stdio"],
+      "min_core_version": "0.3.0",
+      "file": "plugins/macos-tray/index.ts",
+      "sha256": "eddb58966bcb2965e8335f6f7c3e4152bda8e584354fc14557d32613a6a1866f"
     }
   ]
 }

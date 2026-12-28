@@ -75,6 +75,7 @@ tools/e2e-multinode.mjs       多机双进程 E2E 台架（真子进程 + 本地
 | `local-runner` | `runners` | `exec` | `loopback` | 本机零部署 L2 Runner（ephemeral+deployed）：受限 Node 子进程/容器双模，安全硬闸 fail-closed |
 | `fn-distill` | `automation` | `cron` `submit` | `loopback` | 高频流程提炼 `functions/` 草稿交人工审批：绝不自动 deploy、不覆盖已有、密钥闸 fail-closed |
 | `sls-shipper` | `automation` | `events` `cron` | `mock` | cospi 域事件批量投递阿里云 SLS（签名 PutLogs/webtracking 免签双形态）：双阈值攒批、出站脱敏、指数退避上限丢弃；适配层可换 ES/Loki 的模板 |
+| `macos-tray` | `devtools` | `events` `cron` | `mock` | macOS 菜单栏托盘（daemon 侧适配器）：经 stdio 拉起并看护 SwiftPM 菜单栏 helper，菜单栏常驻并行工单数（只吃域事件计数、不查库），一键开 Panel/重启服务/切公网暴露/复制 token；零入站面、无 env 依赖 |
 
 ## 验证状态
 
@@ -88,7 +89,7 @@ tools/e2e-multinode.mjs       多机双进程 E2E 台架（真子进程 + 本地
 
 - `live`（1）：`feishu`——真实平台端到端（2026-12-26，测试应用+真实飞书租户）：两条真实入站经真 WS 长连接捕获并自动回执回原会话（HTTP 2xx，落点经飞书客户端人工确认）；8000 字符截断探针送达；20 帧捕获字节级重放零重复派单；onStop 零悬挂句柄。其回环自证（26 断言）另抓到一个默认 WS 缺陷：Node≥21 `WebSocket` 缺省 `binaryType:"blob"` 会静默丢弃全部事件帧——1.0.8 已钉死 `arraybuffer`。
 - `loopback`（12）：`node-sync`、`agent-mesh-hub`、`agent-mesh-node`——真实两进程 E2E（独立 stateDir + 本地 bare 远端 + 回环 TCP 真 SSE + 真实 `PluginHost`），86 断言，记录见 [`docs/multi-node.md`](docs/multi-node.md)，物理两机待补；`telegram` / `slack` / `wecom`——真实回环自证（`tools/e2e-channels.mjs --selftest` 121 断言全绿），**真实平台验收待凭据**——runbook 见 [`docs/e2e-channels.md`](docs/e2e-channels.md)，凭据就绪后 `--live` 一键执行；`deepwiki`、`git-mr`、`github-mr`、`archive`——测试驱动真本地 git 仓（含 bare 远端真推送）；`local-runner`——真实 Node 子进程（SIGTERM→SIGKILL 杀进程在活 pid 上证实）；`fn-distill`——草稿过主仓真实 `loadFunction` 安全硬闸。
-- `mock`（32）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`webapp` / `console`：其测试经 `COSPI_REPO` 钩子进程内加载主仓运行时真源（需同级 `../cospi` 检出，检不到=显式失败）——不涉及回环 socket/子进程/git，故按 mock 定档而非 loopback。`live` 已有 1 项（见上）。
+- `mock`（33）：其余条目，仅 mock 级测试（`test/<name>.mjs` 或 `plugins/<name>/test.mjs`）。`macos-tray`：45 条断言注入的是假子进程与注入式 `fetch`，随包分发的 Swift 菜单栏 helper（`tray-mac/`）**未经编译与真机验证**，仅源码分发。`webapp` / `console`：其测试经 `COSPI_REPO` 钩子进程内加载主仓运行时真源（需同级 `../cospi` 检出，检不到=显式失败）——不涉及回环 socket/子进程/git，故按 mock 定档而非 loopback。`live` 已有 1 项（见上）。
 
 ## 使用（用户）
 
