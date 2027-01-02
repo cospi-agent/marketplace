@@ -163,7 +163,8 @@ await send("oc1", `回复 ${SECRET}`);
   const reply = fcalls.filter((c) => c.url.endsWith("/open-apis/im/v1/messages/m1/reply")).pop();
   ok(!!reply, "有入站线程 → 回复挂在 message_id 下");
   const body = JSON.parse(reply.body);
-  ok(body.msg_type === "text" && body.content === JSON.stringify({ text: "回复 [REDACTED]" }), "出站脱敏(原文零泄漏)");
+  const cardContent = body.msg_type === "interactive" ? JSON.parse(body.content).body?.elements?.[0]?.content : JSON.parse(body.content).text;
+  ok(cardContent === "回复 [REDACTED]", "出站脱敏(原文零泄漏)");
   ok(reply.headers.authorization === "Bearer tt-1", "tenant_access_token 鉴权头");
 }
 {
@@ -220,7 +221,7 @@ await send("oc1", `回复 ${SECRET}`);
   setup(cardApi.api, { fetch: cf, ws_factory: fw });
   await flush();
   const ch = cardApi.calls.channels[0];
-  const texts = () => ccalls.filter((c) => c.url.includes("/open-apis/im/v1/messages")).map((c) => JSON.parse(JSON.parse(c.body).content).text);
+  const texts = () => ccalls.filter((c) => c.url.includes("/open-apis/im/v1/messages")).map((c) => { const b = JSON.parse(c.body); if (b.msg_type === "interactive") { const card = JSON.parse(b.content); return card.body?.elements?.[0]?.content ?? ""; } return JSON.parse(b.content).text; });
   const key = "feishu:oc-card";
   ok(ch.manifest_version === 2 && typeof ch.send === "function" && Object.keys(ch).every((k) => ["name", "manifest_version", "resolveSender", "resolveTarget", "capabilities", "send", "stream", "caps", "onWorkerReport"].includes(k)), "⑥渠道输出契约 v2:manifest_version=2 + 单形态 send(仅 v2 声明面键)");
   ok(ch.caps?.stream === true && ch.caps?.formats?.join(",") === "report,approval,brief" && ch.caps?.callbacks === false && typeof ch.stream === "function", `⑥caps 能力位显式声明 + stream 实现在位:${JSON.stringify(ch.caps)}`);
@@ -265,7 +266,7 @@ await send("oc1", `回复 ${SECRET}`);
   });
   const errDoc = texts().at(-1) ?? "";
   ok(errDoc.includes("执行出错") && errDoc.includes("StreamProviderError") && errDoc.includes("boom"), "⑨错误态显式渲染(不空文档)");
-  ok(errDoc.includes("错误(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
+  ok(errDoc.includes("**错误**(StreamProviderError): boom"), "⑨错误行显式 kind: message(不静默)");
   // ⑩ stream 实时面:整份快照 upsert(发后不可编辑 → 有变快照各发新消息,同文跳过)
   const snap = (text, final = false) => ({ version: 1, format: "report", docId: "live1", sessionKey: "feishu:oc-stream", final, blocks: [{ type: "Text", id: "body", text }] });
   const beforeStream = texts().length;
@@ -297,7 +298,10 @@ await send("oc1", `回复 ${SECRET}`);
   const ch = fApi.calls.channels[0];
   const lastCard = () => {
     const c = ffcalls.filter((x) => x.url.includes("/open-apis/im/v1/messages")).at(-1);
-    return c ? JSON.parse(JSON.parse(c.body).content).text : "";
+    if (!c) return "";
+    const b = JSON.parse(c.body);
+    if (b.msg_type === "interactive") { const card = JSON.parse(b.content); return card.body?.elements?.[0]?.content ?? ""; }
+    return JSON.parse(b.content).text;
   };
   const ctx = { model: "deepseek/deepseek-c", alias: "router", ticketId: "tkt-42", tokensIn: 150, tokensOut: 30, costCny: 0.002 };
   const footerLine = "— 模型 deepseek/deepseek-c (router) · 票 tkt-42 · 上下 150→30 · ¥0.0020";
@@ -324,9 +328,9 @@ await send("oc1", `回复 ${SECRET}`);
   await ch.send("oc-footer", "无 footer 纯文本");
   const textNoCtx = lastCard();
   ok(docNoCtx.includes("无 footer 正文") && !docNoCtx.includes("— 模型 ") && textNoCtx === "无 footer 纯文本", "⑪无 context → 不出 footer(doc 与纯文本均无 — 模型 )");
-  // 超 8000:footer 已在正文末行,截断沿用 8000 上限并带显式 … 标记(不静默)
-  await ch.send("oc-long", { version: 1, format: "report", docId: "f3", sessionKey: "feishu:oc-long", final: true, blocks: [{ type: "Text", id: "body", text: "长".repeat(9000) }], context: ctx });
+  // 超 28000:footer 已在正文末行,截断沿用 28000 上限并带显式 … 标记(不静默;飞书卡片 30KB 限制)
+  await ch.send("oc-long", { version: 1, format: "report", docId: "f3", sessionKey: "feishu:oc-long", final: true, blocks: [{ type: "Text", id: "body", text: "长".repeat(30000) }], context: ctx });
   const longCard = lastCard();
-  ok(longCard.length === 8000 && longCard.endsWith("…"), "⑪超 8000 截断带显式 … 标记(非静默截断)");
+  ok(longCard.length === 28000 && longCard.endsWith("…"), "⑪超 28000 截断带显式 … 标记(非静默截断)");
 }
 finish();

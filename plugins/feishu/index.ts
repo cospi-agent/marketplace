@@ -60,7 +60,7 @@ interface WSLike {
 /** manifest env 声明(issue#21/#22):与 marketplace.json 条目同口径(validate 硬门交叉对账),
  *  手装(本地文件 install)经 parseHostDecl 同样登记——api.env 读取要求声明已登记,缺声明即抛。 */
 export const manifest = {
-  version: "1.0.8",
+  version: "1.0.9",
   env: [
     { name: "FEISHU_APP_ID", scope: "private", required: true, desc: "自建应用 ID(app_id,取 tenant_access_token)" },
     { name: "FEISHU_APP_SECRET", scope: "private", required: true, secret: true, desc: "自建应用 Secret(app_secret)" },
@@ -263,23 +263,32 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   /** chat_id -> latest inbound message_id, so replies thread under it. */
   const lastMsg = new Map<string, string>();
 
-  /** 出站:优先挂线程回复,失败回退 chat 发(纯文本/整份文档渲染后共用同一出站面;发后不可编辑)。
-   *  footer(#25)已是卡片正文末行(renderDoc 末 part / 纯文本拼尾),进正文后再按 8000 截断;超限给显式 … 标记,不静默。 */
+  /** 出站:优先挂线程回复,失败回退 chat 发。
+   *  使用 interactive card + markdown 组件渲染(支持标题/加粗/表格/代码块等),而非纯文本。
+   *  footer(#25)已是卡片正文末行,进正文后再按 28000 字符截断(卡片限制 30KB);超限给显式 … 标记,不静默。 */
   async function deliverText(target: string, text: string): Promise<void> {
     const tok = await getToken();
     const scrubbed = scrub(text);
-    const clipped = scrubbed.length > 8000 ? `${scrubbed.slice(0, 7999)}…` : scrubbed;
-    const content = JSON.stringify({ text: clipped });
+    // 飞书卡片整体限制 30KB;markdown content 留余量给 JSON 结构开销
+    const clipped = scrubbed.length > 28000 ? `${scrubbed.slice(0, 27999)}…` : scrubbed;
+    const card = JSON.stringify({
+      schema: "2.0",
+      body: {
+        elements: [
+          { tag: "markdown", content: clipped },
+        ],
+      },
+    });
     const mid = lastMsg.get(target);
     if (mid) {
       try {
-        await post(`/open-apis/im/v1/messages/${mid}/reply`, tok, { msg_type: "text", content });
+        await post(`/open-apis/im/v1/messages/${mid}/reply`, tok, { msg_type: "interactive", content: card });
         return;
       } catch (e) {
-        console.error("feishu reply failed, falling back to chat send:", e);
+        console.error("feishu card reply failed, falling back to chat send:", e);
       }
     }
-    await post(`/open-apis/im/v1/messages?receive_id_type=chat_id`, tok, { receive_id: target, msg_type: "text", content });
+    await post(`/open-apis/im/v1/messages?receive_id_type=chat_id`, tok, { receive_id: target, msg_type: "interactive", content: card });
   }
 
   // —— 输出契约 v2(#128):一条消息=一张可寻址文档,单形态 send(OutputDoc|string);渲染归渠道自己 ——
@@ -288,7 +297,7 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
   //  出站失败必抛=投递未确认,claim 释放重试(im_notify delivered 确认后落,防重复投递)。
   const reportSections = new Map<string, string[]>();
 
-  /** OutputDoc → 纯文本:8 块词表全渲染,错误态显式呈现,footer(#25)作末行进同一次 redact,不静默。 */
+  /** OutputDoc → Markdown:8 块词表全渲染(飞书 interactive card markdown 组件消费),错误态显式呈现,footer(#25)作末行进同一次 redact,不静默。 */
   function renderDoc(doc: OutputDoc, ctx?: FooterCtx): string {
     const parts: string[] = [];
     for (const b of doc.blocks) {
@@ -335,11 +344,11 @@ export default function setup(api: PluginApi, config: FeishuConfig): void {
           break;
         }
         case "Divider":
-          parts.push("———");
+          parts.push("---");
           break;
       }
     }
-    if (doc.error) parts.push(`错误(${doc.error.kind}): ${doc.error.message}`);
+    if (doc.error) parts.push(`**错误**(${doc.error.kind}): ${doc.error.message}`);
     const footer = footerOf(doc.context ?? ctx); // #25:footer 原料取 doc.context,缺省回退 opts.context;无原料不渲染
     if (footer) parts.push(footer);
     return api.redact(parts.join("\n\n")).text;

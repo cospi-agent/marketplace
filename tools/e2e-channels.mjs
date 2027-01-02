@@ -787,7 +787,8 @@ async function selftestFeishu() {
     await platform.hub.wait(() => core.inbox.at(-1)?.text === "要查一下", 2000);
     await deliver("oc_r", docOf(sk("oc_r"), "回复:正在查"));
     const out4 = platform.state.calls.at(-1);
-    ok(out4?.kind === "reply" && out4.mid === "om_r" && JSON.parse(out4.body.content).text.includes("回复:正在查"), "④ 入站历史→线程回复(reply 到原消息,非新会话)");
+    const extractText = (c) => { const b = typeof c.body === "string" ? JSON.parse(c.body) : c.body; if (b.msg_type === "interactive") { const card = typeof b.content === "string" ? JSON.parse(b.content) : b.content; return card.body?.elements?.[0]?.content ?? ""; } return typeof b.content === "string" ? JSON.parse(b.content).text : b.content?.text; };
+    ok(out4?.kind === "reply" && out4.mid === "om_r" && extractText(out4).includes("回复:正在查"), "④ 入站历史→线程回复(reply 到原消息,非新会话)");
     platform.state.failReply = true;
     platform.hub.push(evtFrame("om_r2", "oc_r2", "另一会话"));
     await platform.hub.wait(() => core.inbox.at(-1)?.text === "另一会话", 2000);
@@ -801,12 +802,12 @@ async function selftestFeishu() {
     await deliver("oc_p1", docOf(sk("oc_p1"), "多轮第二句"));
     await deliver("oc_r", docOf(sk("oc_r"), "报告正文", { format: "report" }));
     ok(platform.state.tokenHits === tok5, "⑤ token 缓存:两次出站 0 次重取 token");
-    await deliver("oc_p1", docOf(sk("oc_p1"), "y".repeat(8100)));
+    await deliver("oc_p1", docOf(sk("oc_p1"), "y".repeat(30000)));
     const long5 = platform.state.calls.at(-1);
-    const long5Text = JSON.parse(long5.body.content).text;
-    ok(long5Text.endsWith("…") && long5Text.length === 8000, "⑤ >8000 字符→… 显式截断(不静默)");
+    const long5Text = extractText(long5);
+    ok(long5Text.endsWith("…") && long5Text.length === 28000, "⑤ >28000 字符→… 显式截断(不静默;飞书卡片 30KB 限制)");
     await deliver("oc_p1", docOf(sk("oc_p1"), "文档正文", { format: "brief" }));
-    ok(JSON.parse(platform.state.calls.at(-1).body.content).text.includes("文档正文"), "⑤ OutputDoc 整份文档→渲染后发(AG-UI 文档单位)");
+    ok(extractText(platform.state.calls.at(-1)).includes("文档正文"), "⑤ OutputDoc 整份文档→渲染后发(AG-UI 文档单位)");
 
     // ⑥ 会话隔离(群/私聊不串台)
     platform.hub.push(evtFrame("om_g", "oc_g", "群消息"));

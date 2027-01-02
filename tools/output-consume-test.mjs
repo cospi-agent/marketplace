@@ -54,7 +54,7 @@ async function loadFeishu() {
   setup(api, { fetch: cf, ws_factory });
   await new Promise((r) => setTimeout(r, 0));
   const ch = calls.channels[0];
-  const texts = () => ccalls.filter((c) => c.url.includes("/open-apis/im/v1/messages")).map((c) => JSON.parse(JSON.parse(c.body).content).text);
+  const texts = () => ccalls.filter((c) => c.url.includes("/open-apis/im/v1/messages")).map((c) => { const b = JSON.parse(c.body); if (b.msg_type === "interactive") { const card = JSON.parse(b.content); return card.body?.elements?.[0]?.content ?? ""; } return JSON.parse(b.content).text; });
   return { ch, texts, stop: calls.stops };
 }
 
@@ -176,7 +176,7 @@ if (!existsSync(channelSrc)) {
     await channels.deliverOutput("feishu", "oc-stream", frames(errFrames), { sessionKey: "feishu:oc-stream", subject: "ticket:c" });
     const sentC = feishu.texts().slice(beforeC).join("\n");
     const dC = degraded.at(-1);
-    ok(sentC.includes("执行出错(stream_timeout)") && sentC.includes("错误(stream_timeout):"), `②c stream() 中途失败 → 经 stream 收 error 快照(显式错误正文):${sentC.slice(0, 120)}`);
+    ok(sentC.includes("执行出错(stream_timeout)") && sentC.includes("**错误**(stream_timeout):"), `②c stream() 中途失败 → 经 stream 收 error 快照(显式错误正文):${sentC.slice(0, 120)}`);
     ok(dC?.reason === "stream-error" && dC?.degradeTo === "stream", `②c output.degraded 真 emit{reason:stream-error, degradeTo:stream}:${JSON.stringify(dC)}`);
 
     // d) stream 缺 error 收口(适配器无 stream 方法)→ send 兜底错误文档
